@@ -33,8 +33,9 @@ function ratio(a, b) {
   return total ? (2 * match(a, b)) / total : 0;
 }
 
+// difflib.get_close_matches: heapq.nlargest over (score, name), so of two names that score the same the larger one comes first
 const close = (name, candidates, n = 3, cutoff = 0.6) => candidates.map((c) => [ratio(name, c), c]).filter(([r]) => r >= cutoff)
-  .sort((x, y) => y[0] - x[0]).slice(0, n).map(([, c]) => c);
+  .sort((x, y) => y[0] - x[0] || (y[1] > x[1] ? 1 : y[1] < x[1] ? -1 : 0)).slice(0, n).map(([, c]) => c);
 
 /** The closest real names: an alias first (a three.js or Blender name agents reach for), then case and spelling neighbours. */
 export function didYouMean(name, candidates, aliases = null, n = 3) {
@@ -92,12 +93,46 @@ const TYPE_WORDS = { number: 'a number', int: 'a whole number', bool: 'true or f
   color: 'a colour string ("#rrggbb")', vec2: '[x, y]', vec3: '[x, y, z]', vec4: '[x, y, z, w]', object: 'an object', map: 'an object of named entries',
   keys: 'an object of key tracks', keyed: 'an object of fields', array: 'a list', null: 'null', any: 'anything' };
 const typesOf = (spec) => (Array.isArray(spec.type) ? spec.type : [spec.type || 'any']);
-const short = (v) => { const s = JSON.stringify(v) ?? String(v); return s.length <= 80 ? v : `${s.slice(0, 77)}...`; };
+// Values in messages as backend/world3d_schema.py writes them: json.dumps (", " and ": ", non-ASCII as \uXXXX, floats as
+// Python's repr) and str() / repr() of a value, so this check's answers are the server's word for word.
+const pyFloat = (x) => {
+  if (Number.isNaN(x)) return 'NaN';
+  if (!Number.isFinite(x)) return x > 0 ? 'Infinity' : '-Infinity';
+  if (Number.isInteger(x) && Math.abs(x) < 1e16) return String(x);
+  const [m, e] = x.toExponential().split('e');
+  const exp = Number(e);
+  if (exp >= -4 && exp < 16) return String(x);
+  return `${m}e${exp < 0 ? '-' : '+'}${String(Math.abs(exp)).padStart(2, '0')}`;
+};
+const pyStrLit = (s) => JSON.stringify(s).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const pyDumps = (v) => {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (typeof v === 'number') return pyFloat(v);
+  if (typeof v === 'string') return pyStrLit(v);
+  if (Array.isArray(v)) return `[${v.map(pyDumps).join(', ')}]`;
+  if (typeof v === 'object') return `{${Object.entries(v).map(([k, x]) => `${pyStrLit(k)}: ${pyDumps(x)}`).join(', ')}}`;
+  return String(v);
+};
+const pyRepr = (v) => {
+  if (v === null || v === undefined) return 'None';
+  if (typeof v === 'boolean') return v ? 'True' : 'False';
+  if (typeof v === 'number') return Number.isNaN(v) ? 'nan' : !Number.isFinite(v) ? (v > 0 ? 'inf' : '-inf') : pyFloat(v);
+  if (typeof v === 'string') {
+    const q = v.includes("'") && !v.includes('"') ? '"' : "'";
+    return q + v.replace(/\\/g, '\\\\').replace(new RegExp(q, 'g'), `\\${q}`).replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t') + q;
+  }
+  if (Array.isArray(v)) return `[${v.map(pyRepr).join(', ')}]`;
+  if (typeof v === 'object') return `{${Object.entries(v).map(([k, x]) => `${pyRepr(k)}: ${pyRepr(x)}`).join(', ')}}`;
+  return String(v);
+};
+const pyStr = (v) => (typeof v === 'string' ? v : pyRepr(v));
+const short = (v) => { const s = pyDumps(v); return s.length <= 80 ? v : `${s.slice(0, 77)}...`; };
 
 function join(path, key) {
   if (typeof key === 'number') return `${path}[${key}]`;
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(key))) return path ? `${path}.${key}` : String(key);
-  return `${path}[${JSON.stringify(key)}]`;
+  return `${path}[${pyDumps(key)}]`;
 }
 
 // ── the walk ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -125,7 +160,7 @@ function check(ctx, value, spec, path, name = '', keyable = null) {
   const types = typesOf(spec);
   const t = types.find((x) => typeOk(value, x));
   if (!t) {
-    ctx.add('error', 'bad_type', path, `\`${name || path}\` must be ${types.map((x) => TYPE_WORDS[x] || x).join(' or ')}, not ${String(JSON.stringify(value)).slice(0, 60)}`,
+    ctx.add('error', 'bad_type', path, `\`${name || path}\` must be ${types.map((x) => TYPE_WORDS[x] || x).join(' or ')}, not ${String(pyDumps(value)).slice(0, 60)}`,
       { name, expected: types, value: short(value) });
     return;
   }
@@ -134,7 +169,7 @@ function check(ctx, value, spec, path, name = '', keyable = null) {
     if ((lo != null && value < lo) || (hi != null && value > hi)) {
       ctx.add('warning', 'out_of_range', path, `\`${name}\` is ${value}, outside ${lo ?? '-∞'}..${hi ?? '∞'}: it is clamped or misbehaves`, { name, value, min: lo, max: hi });
     }
-    if (spec.values && !spec.values.includes(value)) ctx.add('error', 'bad_value', path, `\`${name}\` is ${value}; it takes ${JSON.stringify(spec.values)}`, { name, value, allowed: spec.values });
+    if (spec.values && !spec.values.includes(value)) ctx.add('error', 'bad_value', path, `\`${name}\` is ${pyStr(value)}; it takes ${pyRepr(spec.values)}`, { name, value, allowed: spec.values });
   } else if (t === 'color') {
     // (octane1) a light's or a glow's colour may be a colour temperature: "3200K"
     if (!isColor(value) && !(spec.kelvin && KELVIN.test(String(value).trim()))) ctx.add('error', 'bad_value', path, `\`${name}\` is "${value}", not a colour: write "#rrggbb"${spec.kelvin ? ' or a temperature such as "3200K"' : ''}`, { name, value });
@@ -234,7 +269,7 @@ const TRACK_ALIASES = { position: 'at', pos: 'at', rotation: 'rot', scaling: 'sc
 // (smallfix) a cubic-bezier [x1, y1, x2, y2]: x is time, so outside 0..1 the curve is no ease; y outside -3..4 is clamped (the editor's range)
 function checkBezier(ctx, value, path, name) {
   if (value.some((x, i) => i % 2 === 0 && (x < 0 || x > 1))) {
-    ctx.add('error', 'bad_value', path, `\`${name}\` [x1, y1, x2, y2]: x1 and x2 are shares of the time between the keys, 0 to 1, not ${JSON.stringify(value)}`, { name, value });
+    ctx.add('error', 'bad_value', path, `\`${name}\` [x1, y1, x2, y2]: x1 and x2 are shares of the time between the keys, 0 to 1, not ${pyDumps(value)}`, { name, value });
   } else if (value.some((y, i) => i % 2 === 1 && (y < -3 || y > 4))) {
     ctx.add('warning', 'out_of_range', path, `\`${name}\` [x1, y1, x2, y2]: y1 and y2 are clamped to -3..4`, { name, value, min: -3, max: 4 });
   }
@@ -249,7 +284,7 @@ function checkKeys(ctx, value, path, keyable, tracks = null) {
         { name: track, allowed: kb, didYouMean: didYouMean(track, kb.filter((k) => !k.endsWith(':*')), TRACK_ALIASES) });
       continue;
     }
-    if (!Array.isArray(keys)) { ctx.add('error', 'bad_type', tp, `a track is a list of { t, v, ease }, not ${String(JSON.stringify(keys)).slice(0, 40)}`, { name: track }); continue; }
+    if (!Array.isArray(keys)) { ctx.add('error', 'bad_type', tp, `a track is a list of { t, v, ease }, not ${String(pyDumps(keys)).slice(0, 40)}`, { name: track }); continue; }
     let last = null;
     // (smallfix) a track whose keys hold another kind of value (an object's `visible`: true or false, switched at each key)
     const own = tracks && Object.hasOwn(tracks, track) ? tracks[track] : null;
@@ -318,15 +353,15 @@ function checkDriveTerm(ctx, term, path, field, clocks) {
   let last = null;
   term.map.forEach((e, i) => {
     const ep = join(join(path, 'map'), i);
-    if (!Array.isArray(e) || e.length < 2 || e.length > 3) { ctx.add('error', 'bad_type', ep, `a remap point is [u, v] or [u, v, ease], not ${String(JSON.stringify(e)).slice(0, 40)}`, { name: 'map' }); return; }
-    if (!isNum(e[0])) { ctx.add('error', 'bad_type', join(ep, 0), `u (the clock's value) is a number, not ${String(JSON.stringify(e[0])).slice(0, 40)}`, { name: 'map' }); return; }
+    if (!Array.isArray(e) || e.length < 2 || e.length > 3) { ctx.add('error', 'bad_type', ep, `a remap point is [u, v] or [u, v, ease], not ${String(pyDumps(e)).slice(0, 40)}`, { name: 'map' }); return; }
+    if (!isNum(e[0])) { ctx.add('error', 'bad_type', join(ep, 0), `u (the clock's value) is a number, not ${String(pyDumps(e[0])).slice(0, 40)}`, { name: 'map' }); return; }
     if (last != null && e[0] < last) ctx.add('warning', 'bad_value', join(ep, 0), `a remap's u must rise (${e[0]} after ${last})`, { name: 'map' });
     last = e[0];
     const v = e[1];
     // (a variable of an expression, field '': a number or a list of numbers)
     const okV = !field ? isNum(v) || (Array.isArray(v) && v.length > 0 && v.every(isNum))
       : want ? (isVec(v, want) || (field === 'scale' && isNum(v))) : (field === 'scale' ? isNum(v) || isVec(v, 3) : isNum(v));
-    if (!okV) ctx.add('error', 'bad_type', join(ep, 1), `\`${field || 'v'}\` takes ${!field ? 'a number or a list of numbers' : want ? `[${want === 3 ? 'x, y, z' : 'x, y'}]` : field === 'scale' ? 'a number or [x, y, z]' : 'a number'} here, not ${String(JSON.stringify(v)).slice(0, 40)}`, { name: field || 'v' });
+    if (!okV) ctx.add('error', 'bad_type', join(ep, 1), `\`${field || 'v'}\` takes ${!field ? 'a number or a list of numbers' : want ? `[${want === 3 ? 'x, y, z' : 'x, y'}]` : field === 'scale' ? 'a number or [x, y, z]' : 'a number'} here, not ${String(pyDumps(v)).slice(0, 40)}`, { name: field || 'v' });
     if (e.length === 3) check(ctx, e[2], SCHEMA.key.fields.ease, join(ep, 2), 'ease');
   });
 }
@@ -339,7 +374,7 @@ function checkMotion(ctx, scene, path) {
     const hasKeys = Array.isArray(c.keys) && c.keys.length > 0;
     const hasAudio = isObj(c.audio);
     if (!hasKeys && !hasAudio) ctx.add('error', 'missing_required', cp, `clock "${name}" needs \`keys\`: [{ t, v, ease }] or \`audio\``, { name: 'keys' });
-    if (hasKeys) c.keys.forEach((k, i) => { if (isObj(k) && 'v' in k && !isNum(k.v)) ctx.add('error', 'bad_type', join(join(join(cp, 'keys'), i), 'v'), `a clock's value is a number, not ${String(JSON.stringify(k.v)).slice(0, 40)}`, { name: 'v' }); });
+    if (hasKeys) c.keys.forEach((k, i) => { if (isObj(k) && 'v' in k && !isNum(k.v)) ctx.add('error', 'bad_type', join(join(join(cp, 'keys'), i), 'v'), `a clock's value is a number, not ${String(pyDumps(k.v)).slice(0, 40)}`, { name: 'v' }); });
     if (hasAudio && !c.audio.url && !c.audio.clipId && !c.audio.source && !isObj(c.envelope)) {
       ctx.add('error', 'missing_required', join(cp, 'audio'), `audio clock "${name}" needs \`url\`, \`clipId\`, or \`source: "timeline"\``, { name: 'url' });
     }
@@ -457,8 +492,8 @@ function checkProfile(ctx, profile, path) {
       const [a, b] = segs[i], [c, d] = segs[j];
       const d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
       if ((d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0) && ![d1, d2, d3, d4].includes(0)) {
-        ctx.add('error', 'bad_value', path, `the profile crosses itself: segment ${i} (${JSON.stringify(a)} to ${JSON.stringify(b)}) crosses segment ${j} `
-          + `(${JSON.stringify(c)} to ${JSON.stringify(d)}); the solid turns inside out there. Keep the inner line inside the outer one.`, { name: 'profile', value: [i, j] });
+        ctx.add('error', 'bad_value', path, `the profile crosses itself: segment ${i} (${pyStr(a)} to ${pyStr(b)}) crosses segment ${j} `
+          + `(${pyStr(c)} to ${pyStr(d)}); the solid turns inside out there. Keep the inner line inside the outer one.`, { name: 'profile', value: [i, j] });
         return;
       }
     }
@@ -471,7 +506,7 @@ function checkParam(ctx, op, k, v, p, path) {
   }
   // (bugsB) a parameter that says exactly what it takes (a box's `size`: a number or [x, y, z]): anything else is wrong
   if (Array.isArray(p.type) && !p.type.some((x) => typeOk(v, x))) {
-    ctx.add('error', 'bad_type', path, `${op}.${k} is ${p.type.map((x) => TYPE_WORDS[x] || x).join(' or ')}, not ${String(JSON.stringify(v)).slice(0, 60)}`,
+    ctx.add('error', 'bad_type', path, `${op}.${k} is ${p.type.map((x) => TYPE_WORDS[x] || x).join(' or ')}, not ${String(pyDumps(v)).slice(0, 60)}`,
       { name: k, op, expected: p.type, value: short(v) });
     return;
   }
@@ -488,8 +523,8 @@ function checkParamRange(ctx, op, k, v, p, path) {
   if (lo === null && hi === null) return;
   const nums = isNum(v) ? [v] : Array.isArray(v) ? v.filter(isNum) : [];
   if (!nums.some((x) => (lo !== null && x < lo) || (hi !== null && x > hi))) return;
-  const message = lo === 0 && hi === null ? `${op}.${k} is ${JSON.stringify(v)}: a length cannot be negative (the mesh turns inside out)`
-    : `${op}.${k} is ${JSON.stringify(v)}, outside ${lo ?? '-∞'}..${hi ?? '∞'}`;
+  const message = lo === 0 && hi === null ? `${op}.${k} is ${pyDumps(v)}: a length cannot be negative (the mesh turns inside out)`
+    : `${op}.${k} is ${pyDumps(v)}, outside ${lo ?? '-∞'}..${hi ?? '∞'}`;
   ctx.add('error', 'out_of_range', path, message, { name: k, op, value: short(v), min: lo, max: hi });
 }
 
@@ -588,7 +623,7 @@ function checkProcedural(ctx, value, path) {
  *  range, one per axis) and a keyed value are the recipe's own business. */
 function checkRecipeValue(ctx, recipe, k, v, def, path) {
   if (isNum(def) && (typeof v === 'string' || typeof v === 'boolean' || v === null)) {
-    ctx.add('error', 'bad_type', path, `recipe ${recipe}'s \`${k}\` is a number (default ${JSON.stringify(def)}), not ${String(JSON.stringify(v)).slice(0, 60)}`,
+    ctx.add('error', 'bad_type', path, `recipe ${recipe}'s \`${k}\` is a number (default ${pyDumps(def)}), not ${String(pyDumps(v)).slice(0, 60)}`,
       { name: k, expected: ['number'], value: short(v) });
   }
 }
@@ -614,8 +649,8 @@ function checkSimOpParam(ctx, opName, k, v, p, path) {
     if (!values.some((a) => typeof a === typeof v && a === v)) {
       const strVals = values.filter((a) => typeof a === 'string');
       const hint = typeof v === 'string' && strVals.length ? didYouMean(v, strVals) : [];
-      const allowedDesc = values.map((a) => (typeof a === 'boolean' ? JSON.stringify(a) : String(a))).join(', ');
-      ctx.add('error', 'bad_value', path, `${opName}.${k} is ${JSON.stringify(v)}; it takes ${allowedDesc}`,
+      const allowedDesc = values.map((a) => (typeof a === 'boolean' ? pyDumps(a) : pyStr(a))).join(', ');
+      ctx.add('error', 'bad_value', path, `${opName}.${k} is ${pyDumps(v)}; it takes ${allowedDesc}`,
         { name: k, op: opName, value: short(v), allowed: values, didYouMean: hint });
       return;
     }
@@ -624,14 +659,14 @@ function checkSimOpParam(ctx, opName, k, v, p, path) {
     if (simDrivenOk(v)) return;
     if (!isObj(v) || !('keys' in v) || !simKeyedOk(v, allowedTypes)) {
       const words = allowedTypes.map((x) => TYPE_WORDS[x] || x).join(' or ');
-      ctx.add('error', 'bad_type', path, `${opName}.${k} is ${words}, or { "keys": [{ "t": 0, "v": … }] }, not ${String(JSON.stringify(v)).slice(0, 60)}`,
+      ctx.add('error', 'bad_type', path, `${opName}.${k} is ${words}, or { "keys": [{ "t": 0, "v": … }] }, not ${String(pyDumps(v)).slice(0, 60)}`,
         { name: k, op: opName, expected: [...allowedTypes, 'keys'], value: short(v) });
     }
     return;
   }
   if (!allowedTypes.some((t) => typeOk(v, t))) {
     const words = allowedTypes.map((x) => TYPE_WORDS[x] || x).join(' or ');
-    ctx.add('error', 'bad_type', path, `${opName}.${k} is ${words}, not ${String(JSON.stringify(v)).slice(0, 60)}`,
+    ctx.add('error', 'bad_type', path, `${opName}.${k} is ${words}, not ${String(pyDumps(v)).slice(0, 60)}`,
       { name: k, op: opName, expected: allowedTypes, value: short(v) });
     return;
   }
@@ -719,6 +754,8 @@ function checkSimColliders(ctx, cols, path, shapes) {
         { name: 'shape', value: short(c.shape), allowed: [...shapes], didYouMean: didYouMean(String(c.shape), [...shapes]) });
     }
     for (const k of ['radius', 'length', 'round', 'major', 'minor', 'blend']) {
+      // (an ellipsoid's radius is [x, y, z] metres too)
+      if (k === 'radius' && c.shape === 'ellipsoid' && Array.isArray(c[k]) && c[k].length === 3 && c[k].every((x) => isNum(x) && x > 0)) continue;
       if (k in c && !simSizeOk(c[k])) {
         ctx.add('error', 'bad_type', join(cp, k), `a collider's \`${k}\` is a number >= 0, or keys of them ({ "keys": [{ "t": 0, "v": 0.1 }, …] }): the sim fails to build`,
           { name: k, value: short(c[k]) });
@@ -1261,7 +1298,10 @@ function children(spec) {
 export function fieldHelp({ path = null, op = null, q = null } = {}) {
   if (op) { const [name, param] = String(op).split('.'); return opHelp(name, param || null); }
   if (q) return search(String(q));
-  if (!path) return { error: 'give `path` (scene.materials.*.transmission), `op` (bevel or bevel.width) or `q` (a word)' };
+  if (!path) {
+    return { error: 'give `path` (scene.materials.*.transmission), `op` (bevel or bevel.width) or `q` (a word)',
+      roots: ['rig', 'rig.scene', 'rig.render', 'rig.scene.materials.*', 'rig.scene.lights.*', 'rig.scene.objects.*', 'rig.scene.camera', 'rig.scene.env', 'rig.look', 'procedural', 'ops'] };
+  }
   let tokens = String(path).split(/\.|\[|\]/).filter(Boolean);
   if (tokens[0] === 'rig') tokens = tokens.slice(1);
   // (pose) a model layer's pose: model3dConfig.pose.<...>
@@ -1290,7 +1330,7 @@ export function fieldHelp({ path = null, op = null, q = null } = {}) {
     }
     const kids = children(spec);
     if (Object.prototype.hasOwnProperty.call(kids, tok)) { spec = kids[tok]; walked.push(tok); continue; }
-    const offered = live(kids);
+    const offered = Object.entries(kids).filter(([, v]) => !(isObj(v) && (v.internal || v.removed))).map(([k]) => k).sort();
     return { error: `no field \`${tok}\` under ${walked.join('.')}`, didYouMean: didYouMean(tok, offered, spec.aliases || null), fields: offered };
   }
   const out = { path: walked.join('.'), ...strip(spec) };

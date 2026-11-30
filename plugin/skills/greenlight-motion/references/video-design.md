@@ -49,6 +49,7 @@ part, not once for the whole film:
 | An interface: a product screen, an app window, a dashboard, a chat, a code editor, a chart with a layout | an HTML page played as an html clip (html-clips.md (GreenLight Dash only)) |
 | A title, a caption, a price, a call to action: any words a person may want to retype | a text layer with a preset ([video-text-presets.md](video-text-presets.md)), never words inside a page |
 | The camera, transitions, motion blur, glow, glass, colour | the editor's own layers and effects |
+| Pictures moving by a rule: a carousel, an orbit, a gallery wall, a card stack, a tunnel | in GreenLight Dash, a ready template inserted by id (essential-templates.md (GreenLight Dash only)) |
 | 3D | first choose the tool for each object, by [Which 3D](video-world3d.md#which-3d-choose-first): the 3D Scene, or a WebGL page played as an html clip |
 | Footage, sound, the voice | the editor's own layers |
 
@@ -127,7 +128,7 @@ part, not once for the whole film:
 - **Easing by intent:**
   - entrances: in-out eases such as `Natural`, `Smooth` or `AE Smooth`, or a fast start with a soft landing
     (`AE In (arrive)`, `Expo Out`, `Power`); UI panels and drawers: `Apple Out`;
-  - the camera and big moves: `AE Smooth`;
+  - the camera: `Smooth` (or `Apple Out` for a smooth landing; avoid `AE Smooth` on camera moves — it reads as a lurch); big non-camera moves: `AE Smooth` or `Smooth`;
   - scene changes on the beat, a logo hit, a screen swipe: `Punch` (slow wind-up, hard hit, long tail);
   - a layer that passes through (in, glide, out): `Smooth Glide` with the `glide` expression (the Glide keyframe presets
     build it, [video-keyframes.md](video-keyframes.md));
@@ -149,6 +150,11 @@ part, not once for the whole film:
 - **Depth from layers at different distances:** a soft shape or picture far behind, the words at the front. Depth of
   field reads only then; keep the words sharp. Keep an orbit in front of flat layers (within about ±70°): text turned
   further goes edge-on, then mirrored.
+- **A film that should feel like 3D** (depth of field, objects parallaxing between scenes): add a camera, and give the
+  scenes one common background shape, so the movement between scenes feels seamless. The project's Camera layer
+  ([video-camera.md](video-camera.md#camera-layers-mediatype-camera--a-virtual-camera-over-the-whole-stack)) moves the layers on the
+  project's own timeline, each at its own depth (`panZ`); a sequence is one flat card to it (its own
+  camera gives depth only inside it: [A sequence's own camera](video-camera.md#a-sequences-own-camera)).
 - **Sound:** chosen for this film from the sources available, each cue where the picture's motion is
   ([Sound](#sound)).
 - **Look at every version** on a contact sheet before the user sees it ([What to check](#what-to-check-in-every-version)).
@@ -294,7 +300,7 @@ and it hides what the move is. Write the move, not its samples.
 | An overshoot, a bounce, a settle | 2 keys and a curve or expression that overshoots (`Back Out`, `spring`), not more keys |
 | A change of direction | a key at each turn: 3–5 |
 | An arc, an S, a loop, an orbit, a swing round an object | a motion path ([Curved moves](#curved-moves-ride-a-motion-path)) |
-| Orbits, carousels and other motion of many layers whose places come from a computation | a script on a sequence (essential-templates.md (GreenLight Dash only)), not keys on every layer |
+| Orbits, carousels and other motion of many layers whose places come from a computation | in GreenLight Dash, a ready template by id (essential-templates.md (GreenLight Dash only)), else a script on a sequence (Scripts (GreenLight Dash only)); never keys on every layer |
 | Growing or turning about a point that is not the layer's centre | the transform origin on that point, never position keys that compensate |
 | Following another layer | a parent, never keys copied from it |
 | Steps on purpose: a clock, a stop-motion cadence | hold keys, one per step |

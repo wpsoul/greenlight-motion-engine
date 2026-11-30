@@ -42,8 +42,18 @@
  * node materials do, which is what shipped before this was made lazy. On WebGL
  * they now come from the same build as the renderer itself, which is the
  * pairing that was always meant.
+ *
+ * AND THE WEBGL BUILD IS NOT IN THIS CHUNK EITHER (16.7.63). `import * as THREE
+ * from 'three'` handed out as a value kept three's WebGL renderer and shader
+ * library (345 KB) in the editor's chunk for every project. So until a backend
+ * has loaded, THREE is three's core as one object (threeCoreNamespace.js: the
+ * same classes, a package that reads THREE when it is imported still gets
+ * them); the WebGL engine installs its whole build over it when it loads
+ * (materialFactory's initMaterialBackend → resetNodeSdk), the WebGPU engine its
+ * own.
  */
-import * as coreTHREE from 'three';
+import { THREE_CORE } from './threeCoreNamespace.js';
+import { classicThree } from './threeClassic.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -57,8 +67,12 @@ export { EXRLoader, FontLoader, GLTFLoader, MTLLoader, OBJLoader, RGBELoader, Te
 
 export const RUNTIME_VERSION = 3;
 
-/** The Three.js namespace packages get: core three, or the WebGPU build. */
-export let THREE = coreTHREE;
+/**
+ * The Three.js namespace packages get: the WebGL build (three's core until it has loaded), or the WebGPU build.
+ * A plain value on purpose, not a call: a bundle that never reads it (the render farm's) must be able to drop it and three's
+ * whole namespace with it. The WebGL build cannot have loaded before this module has.
+ */
+export let THREE = THREE_CORE;
 
 /**
  * The TSL builders a package's `fragment` receives, or null on the classic
@@ -77,9 +91,12 @@ export function installNodeSdk(impl) {
   TSL = impl.TSL;
 }
 
-/** Restore the classic SDK after a complete WebGPU Player session is removed. */
+/**
+ * The classic SDK: after a complete WebGPU Player session is removed, and when the WebGL build lands for a WebGL session
+ * (materialFactory's initMaterialBackend).
+ */
 export function resetNodeSdk() {
-  THREE = coreTHREE;
+  THREE = classicThree() || THREE_CORE;
   TSL = null;
 }
 

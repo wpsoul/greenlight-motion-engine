@@ -960,7 +960,27 @@
          "remade": {
           "type": "any",
           "internal": true,
-          "doc": "Written by an import."
+          "doc": "Topology-changing mesh frames from an import or a surface solver."
+         },
+         "surfaceAnim": {
+          "type": "object",
+          "doc": "Local clock and frame file for a baked surface such as sea foam.",
+          "fields": {
+           "url": {
+            "type": "url",
+            "doc": "Compressed surface frame data."
+           },
+           "fps": {
+            "type": "number",
+            "doc": "Baked frames per second.",
+            "min": 1
+           },
+           "frames": {
+            "type": "number",
+            "doc": "Number of samples.",
+            "min": 1
+           }
+          }
          },
          "track": {
           "type": "object",
@@ -1354,6 +1374,10 @@
                      "default": "inOut",
                      "example": "aeSmooth",
                      "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+                    },
+                    "arc": {
+                     "type": "vec3",
+                     "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
                     }
                    }
                   },
@@ -1383,6 +1407,10 @@
                      "default": "inOut",
                      "example": "aeSmooth",
                      "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+                    },
+                    "arc": {
+                     "type": "vec3",
+                     "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
                     }
                    }
                   },
@@ -1412,6 +1440,10 @@
                      "default": "inOut",
                      "example": "aeSmooth",
                      "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+                    },
+                    "arc": {
+                     "type": "vec3",
+                     "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
                     }
                    }
                   },
@@ -1441,6 +1473,10 @@
                      "default": "inOut",
                      "example": "aeSmooth",
                      "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+                    },
+                    "arc": {
+                     "type": "vec3",
+                     "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
                     }
                    }
                   },
@@ -2898,6 +2934,7 @@
               "target",
               "pole",
               "poleAngle",
+              "twistShare",
               "at",
               "rot",
               "start",
@@ -2951,7 +2988,7 @@
                },
                "keys": {
                 "type": "keys",
-                "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
+                "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `twistShare`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
                }
               },
               "cases": {
@@ -3030,6 +3067,21 @@
                    "doc": "An offset point in that model or bone's frame, metres."
                   }
                  }
+                },
+                "mid": {
+                 "type": "string",
+                 "doc": "Optional middle joint bone name (elbow, knee). Left out: `bone`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+                },
+                "top": {
+                 "type": "string",
+                 "doc": "Optional root joint bone name (upper arm, thigh). Left out: `mid`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+                },
+                "twistShare": {
+                 "type": "number",
+                 "doc": "Share of `bone`'s axial pronation/supination twist distributed onto inline forearm/shin split-twist bones between `mid` and `bone` (0..1). Keyable (`keys.twistShare`).",
+                 "min": 0,
+                 "max": 1,
+                 "default": 0.55
                 },
                 "pole": {
                  "type": [
@@ -3190,7 +3242,7 @@
                   "vec3",
                   "object"
                  ],
-                 "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, forward }`.",
+                 "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, upAxis, forward }`.",
                  "fields": {
                   "aim": {
                    "type": [
@@ -3227,6 +3279,10 @@
                   "axis": {
                    "type": "vec3",
                    "doc": "The bone's aim axis in its own frame."
+                  },
+                  "upAxis": {
+                   "type": "vec3",
+                   "doc": "The bone's up axis in its own frame, aligned toward `up`."
                   },
                   "forward": {
                    "type": "vec3",
@@ -5010,6 +5066,7 @@
                  "target",
                  "pole",
                  "poleAngle",
+                 "twistShare",
                  "at",
                  "rot",
                  "start",
@@ -5063,7 +5120,7 @@
                   },
                   "keys": {
                    "type": "keys",
-                   "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
+                   "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `twistShare`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
                   }
                  },
                  "cases": {
@@ -5142,6 +5199,21 @@
                       "doc": "An offset point in that model or bone's frame, metres."
                      }
                     }
+                   },
+                   "mid": {
+                    "type": "string",
+                    "doc": "Optional middle joint bone name (elbow, knee). Left out: `bone`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+                   },
+                   "top": {
+                    "type": "string",
+                    "doc": "Optional root joint bone name (upper arm, thigh). Left out: `mid`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+                   },
+                   "twistShare": {
+                    "type": "number",
+                    "doc": "Share of `bone`'s axial pronation/supination twist distributed onto inline forearm/shin split-twist bones between `mid` and `bone` (0..1). Keyable (`keys.twistShare`).",
+                    "min": 0,
+                    "max": 1,
+                    "default": 0.55
                    },
                    "pole": {
                     "type": [
@@ -5302,7 +5374,7 @@
                      "vec3",
                      "object"
                     ],
-                    "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, forward }`.",
+                    "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, upAxis, forward }`.",
                     "fields": {
                      "aim": {
                       "type": [
@@ -5339,6 +5411,10 @@
                      "axis": {
                       "type": "vec3",
                       "doc": "The bone's aim axis in its own frame."
+                     },
+                     "upAxis": {
+                      "type": "vec3",
+                      "doc": "The bone's up axis in its own frame, aligned toward `up`."
                      },
                      "forward": {
                       "type": "vec3",
@@ -6036,6 +6112,7 @@
            "ruby",
            "emerald",
            "ice",
+           "seaFoam",
            "water",
            "perfume",
            "whisky",
@@ -6457,7 +6534,7 @@
          },
          "attenuationDistance": {
           "type": "number",
-          "doc": "Metres of the body after which light has the `attenuationColor` (Beer–Lambert: after d metres each channel keeps attenuationColor^(d / attenuationDistance)). Short distances against the object's size turn it dark: for a 10 cm bottle of perfume 0.2 to 0.5 reads light amber, 0.08 to 0.1 deep amber, 0.03 nearly black. Unset is no absorption (clear). Final only: Draft does not show it.",
+          "doc": "Metres of the body after which light has the `attenuationColor` (Beer–Lambert: after d metres each channel keeps attenuationColor^(d / attenuationDistance)). Against the length of the light's path through the body: 2 to 5 times that path → a light tint, about the path → a deep one, a third of it → nearly black; shorter → darker and more saturated, thick parts darker than thin ones. Unset is no absorption (clear). Draft and Final.",
           "min": 0,
           "example": 0.3,
           "related": [
@@ -6754,6 +6831,13 @@
             "type": "bool",
             "doc": "true: the camera sees the page through the Scene's exposure, curve and glow, as a light (a sign meant to bloom).",
             "default": false
+           },
+           "glow": {
+            "type": "number",
+            "doc": "The soft halo a camera's lens lays round the bright screen, the page itself unchanged: 0 none, 0.3 to 0.5 a clearly visible night halo, 1 a phone's or camera's photo of a bright monitor in a dark room (its veil reaching a fifth of the frame). Draft and Final; not with `filmed` or `shading: \"lit\"`.",
+            "min": 0,
+            "max": 2,
+            "default": 0
            },
            "light": {
             "type": "bool",
@@ -7075,6 +7159,44 @@
            1,
            0,
            0
+          ]
+         },
+         "diffraction": {
+          "type": "number",
+          "doc": "A diffraction grating on the reflection of any surface with fine grooves (Final): rainbows split out of each light and move with the light and the view. The share of the reflection sent into the rainbows: 0.4 to 0.7 keeps a mirror with rainbows in it; more → more colour and less mirror, 1 leaves no plain mirror. As strong as the reflection under it: full on a metal, faint on a plastic. The grooves follow `brush` (default `spun`: circles round `brushAxis` through the object's origin; `linear`: straight lines).",
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "example": 0.55,
+          "related": [
+           "gratingPitch",
+           "gratingSpread",
+           "brush",
+           "brushAxis",
+           "metal",
+           "coat"
+          ]
+         },
+         "gratingPitch": {
+          "type": "number",
+          "doc": "The groove spacing in micrometres. Smaller → each rainbow spreads wider and farther from the mirror reflection, fewer orders (0.74: single wide rainbows; below about 0.5 the rainbow turns back toward the light's side). Larger → the colours crowd close to the reflection and the orders overlap (1.6: a first, a fainter second and third).",
+          "min": 0.05,
+          "max": 20,
+          "default": 1.6,
+          "related": [
+           "diffraction"
+          ]
+         },
+         "gratingSpread": {
+          "type": "number",
+          "doc": "Scatters the rainbow ALONG the grooves. 0: each band only on the narrow line where the light and the view line up, sharp spectral fans or stripes. 0.15 to 0.4 with a close camera or close lights: soft arcs that follow the grooves and fade at their ends; more → longer, softer arcs; above 0.5 colour floods the surface. Soften with this and a bigger light, not with roughness (it greys the colour). The mirror reflection stays sharp.",
+          "min": 0,
+          "max": 1,
+          "default": 0,
+          "example": 0.25,
+          "related": [
+           "diffraction",
+           "gratingPitch"
           ]
          },
          "roundEdges": {
@@ -7554,7 +7676,7 @@
            },
            "texture": {
             "type": "object",
-            "doc": "What the light shines through or wears: `{ \"image\": url }` or `{ \"pattern\": \"window\" | \"blinds\" | \"leaves\" }`. A spot projects it; an area light wears it on its panel.",
+            "doc": "What the light shines through or wears: `{ \"image\": url }` or `{ \"pattern\": \"window\" | \"blinds\" | \"leaves\" | \"softbox\" }`. A spot projects it; an area light wears it on its panel. `softbox` (area): a diffused softbox, brightest in its middle and falling to an eighth at its edges, so it reads as a shaped highlight in glass and chrome; it sheds about half the light of a bare panel at the same intensity.",
             "fields": {
              "image": {
               "type": "url",
@@ -7562,8 +7684,32 @@
              },
              "pattern": {
               "type": "string",
-              "valuesFrom": "goboPatterns",
+              "valuesFrom": "lightPatterns",
               "doc": "A built-in pattern."
+             }
+            }
+           },
+           "visibility": {
+            "type": "object",
+            "doc": "Final: what sees the panel itself (the light it sheds is the same either way). `camera` [false]: the camera sees the panel straight (a lamp in the frame). `reflection` [true]: glossy surfaces show it (chrome, glass, lacquer); false keeps a key's white card out of a bottle while it still lights it (rough sheen still catches some). `refraction` [true]: it is seen through glass and liquids; false lets a backlight glow through a drink without its flat panel showing in the glass.",
+            "example": {
+             "refraction": false
+            },
+            "fields": {
+             "camera": {
+              "type": "bool",
+              "doc": "The camera sees the panel straight.",
+              "default": false
+             },
+             "reflection": {
+              "type": "bool",
+              "doc": "Glossy reflections show the panel.",
+              "default": true
+             },
+             "refraction": {
+              "type": "bool",
+              "doc": "The panel is seen through glass and liquids.",
+              "default": true
              }
             }
            }
@@ -7677,7 +7823,7 @@
            },
            "texture": {
             "type": "object",
-            "doc": "What the light shines through or wears: `{ \"image\": url }` or `{ \"pattern\": \"window\" | \"blinds\" | \"leaves\" }`. A spot projects it; an area light wears it on its panel.",
+            "doc": "What the light shines through or wears: `{ \"image\": url }` or `{ \"pattern\": \"window\" | \"blinds\" | \"leaves\" | \"softbox\" }`. A spot projects it; an area light wears it on its panel. `softbox` (area): a diffused softbox, brightest in its middle and falling to an eighth at its edges, so it reads as a shaped highlight in glass and chrome; it sheds about half the light of a bare panel at the same intensity.",
             "fields": {
              "image": {
               "type": "url",
@@ -7685,7 +7831,7 @@
              },
              "pattern": {
               "type": "string",
-              "valuesFrom": "goboPatterns",
+              "valuesFrom": "lightPatterns",
               "doc": "A built-in pattern."
              }
             }
@@ -9185,6 +9331,16 @@
          "doc": "Turns the panorama about Y, degrees.",
          "default": 0
         },
+        "rotationX": {
+         "type": "number",
+         "doc": "Tilts the panorama about X, degrees (applied with `rotation` and `rotationZ` as one XYZ turn).",
+         "default": 0
+        },
+        "rotationZ": {
+         "type": "number",
+         "doc": "Tilts the panorama about Z, degrees (applied with `rotation` and `rotationX` as one XYZ turn).",
+         "default": 0
+        },
         "keyDir": {
          "type": "vec3",
          "doc": "Points FROM the set TOWARD where the panorama's key light comes from ([x, y, z], y up; need not be unit length): Draft's one directional shadow from the panorama falls from there instead of from the map's own brightest region. The footage call sets it from what the camera saw (a map made of a shot's frames, whose half-turn copy behind the camera would cancel the key's sideways part).",
@@ -9863,6 +10019,10 @@
              "default": "inOut",
              "example": "aeSmooth",
              "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+            },
+            "arc": {
+             "type": "vec3",
+             "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
             }
            }
           },
@@ -11014,15 +11174,15 @@
       },
       "rotX": {
        "type": "number",
-       "doc": "deg."
+       "doc": "Tilts the panorama about X, degrees."
       },
       "rotY": {
        "type": "number",
-       "doc": "Turns the panorama, degrees."
+       "doc": "Turns the panorama about Y, degrees."
       },
       "rotZ": {
        "type": "number",
-       "doc": "deg."
+       "doc": "Tilts the panorama about Z, degrees."
       }
      }
     },
@@ -11285,10 +11445,24 @@
       },
       "sharpen": {
        "type": "number",
-       "doc": "For objects put into footage: adds the world's own fine detail back as a camera's sharpening does, inside the objects only, never at their outline (0 off).",
+       "doc": "Sharpening, as Color Correction's Sharpen: adds the world's own fine detail back as a camera's sharpening does, inside the objects only, never at their outline (0 off; 0.2 to 0.4 crisp, 1 strong). For objects put into footage, match the footage's own sharpening. Draft and Final.",
        "min": 0,
        "max": 1,
-       "default": 0
+       "default": 0,
+       "related": [
+        "details"
+       ]
+      },
+      "details": {
+       "type": "number",
+       "doc": "Details, as Color Correction's Details: the mid-tones' fine contrast a few pixels across, inside the objects (0 off; 0.2 to 0.5 crisper texture, a photographer's clarity; below 0 smooths it away, -0.3 to -0.6 softer skin or plastic). Draft and Final.",
+       "min": -1,
+       "max": 1,
+       "default": 0,
+       "example": 0.3,
+       "related": [
+        "sharpen"
+       ]
       },
       "wrap": {
        "type": "number",
@@ -12677,6 +12851,7 @@
        "target",
        "pole",
        "poleAngle",
+       "twistShare",
        "at",
        "rot",
        "start",
@@ -12730,7 +12905,7 @@
         },
         "keys": {
          "type": "keys",
-         "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
+         "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `twistShare`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
         }
        },
        "cases": {
@@ -12809,6 +12984,21 @@
             "doc": "An offset point in that model or bone's frame, metres."
            }
           }
+         },
+         "mid": {
+          "type": "string",
+          "doc": "Optional middle joint bone name (elbow, knee). Left out: `bone`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+         },
+         "top": {
+          "type": "string",
+          "doc": "Optional root joint bone name (upper arm, thigh). Left out: `mid`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+         },
+         "twistShare": {
+          "type": "number",
+          "doc": "Share of `bone`'s axial pronation/supination twist distributed onto inline forearm/shin split-twist bones between `mid` and `bone` (0..1). Keyable (`keys.twistShare`).",
+          "min": 0,
+          "max": 1,
+          "default": 0.55
          },
          "pole": {
           "type": [
@@ -12969,7 +13159,7 @@
            "vec3",
            "object"
           ],
-          "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, forward }`.",
+          "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, upAxis, forward }`.",
           "fields": {
            "aim": {
             "type": [
@@ -13006,6 +13196,10 @@
            "axis": {
             "type": "vec3",
             "doc": "The bone's aim axis in its own frame."
+           },
+           "upAxis": {
+            "type": "vec3",
+            "doc": "The bone's up axis in its own frame, aligned toward `up`."
            },
            "forward": {
             "type": "vec3",
@@ -14789,6 +14983,7 @@
           "target",
           "pole",
           "poleAngle",
+          "twistShare",
           "at",
           "rot",
           "start",
@@ -14842,7 +15037,7 @@
            },
            "keys": {
             "type": "keys",
-            "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
+            "doc": "Tracks: `weight`, `target`, `pole`, `poleAngle`, `twistShare`, `at`, `rot`, `start`, `end`, `progress`, `stretch`, `twist`, `orient`, `surface`, `surfaceNormal`, `clearance`, `point`, `object`, `maxCurl`, `spread`, `size`, `thickness`."
            }
           },
           "cases": {
@@ -14921,6 +15116,21 @@
                "doc": "An offset point in that model or bone's frame, metres."
               }
              }
+            },
+            "mid": {
+             "type": "string",
+             "doc": "Optional middle joint bone name (elbow, knee). Left out: `bone`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+            },
+            "top": {
+             "type": "string",
+             "doc": "Optional root joint bone name (upper arm, thigh). Left out: `mid`'s parent, automatically skipping inline `.001` / `twist` / `roll` split sub-bones."
+            },
+            "twistShare": {
+             "type": "number",
+             "doc": "Share of `bone`'s axial pronation/supination twist distributed onto inline forearm/shin split-twist bones between `mid` and `bone` (0..1). Keyable (`keys.twistShare`).",
+             "min": 0,
+             "max": 1,
+             "default": 0.55
             },
             "pole": {
              "type": [
@@ -15081,7 +15291,7 @@
               "vec3",
               "object"
              ],
-             "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, forward }`.",
+             "doc": "Hand/end-bone orientation: true (match target orientation), [rx, ry, rz] degrees XYZ, or `{ aim, up, axis, upAxis, forward }`.",
              "fields": {
               "aim": {
                "type": [
@@ -15118,6 +15328,10 @@
               "axis": {
                "type": "vec3",
                "doc": "The bone's aim axis in its own frame."
+              },
+              "upAxis": {
+               "type": "vec3",
+               "doc": "The bone's up axis in its own frame, aligned toward `up`."
               },
               "forward": {
                "type": "vec3",
@@ -16029,6 +16243,10 @@
               "default": "inOut",
               "example": "aeSmooth",
               "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+             },
+             "arc": {
+              "type": "vec3",
+              "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
              }
             }
            },
@@ -16058,6 +16276,10 @@
               "default": "inOut",
               "example": "aeSmooth",
               "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+             },
+             "arc": {
+              "type": "vec3",
+              "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
              }
             }
            },
@@ -16087,6 +16309,10 @@
               "default": "inOut",
               "example": "aeSmooth",
               "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+             },
+             "arc": {
+              "type": "vec3",
+              "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
              }
             }
            },
@@ -16116,6 +16342,10 @@
               "default": "inOut",
               "example": "aeSmooth",
               "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+             },
+             "arc": {
+              "type": "vec3",
+              "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
              }
             }
            },
@@ -16255,6 +16485,10 @@
     "default": "inOut",
     "example": "aeSmooth",
     "doc": "How the move from this key to the next eases. A name: the world's `linear`, `in`, `out`, `inOut`, `back`, `bounce` (cubic power curves), or any keyframe easing of the Video Editor, the very curve it plays, by id (`aeSmooth`, `aeIn`, `aeOut`, `natural`, `appleOut`, `smoothGlide`, `punch`, `power`, `expoOut`, `backOut`, `overshoot`, ...) or by the name its keys write (`AE Smooth`); `hold` stays on this key's value until the next key. Or your own curve, the editor's Custom: [x1, y1, x2, y2] as in CSS cubic-bezier(), x the share of the time between the keys (0 to 1), y the share of the move (-3 to 4: below 0 or above 1 overshoots)."
+   },
+   "arc": {
+    "type": "vec3",
+    "doc": "Optional smooth parabolic arc offset [x, y, z] in metres added across this segment (`4·u·(1−u)` peaking at `arc` mid-move) for 3D target tracks."
    }
   }
  },
@@ -16491,7 +16725,7 @@
   },
   "lathe": {
    "inputs": 0,
-   "doc": "spins `[[radius, y], ...]` around Y. Either drawing direction works. A profile starting and ending at radius 0 is a closed solid; `closed` joins the last point to the first (a ring). `angle` is the sharp-corner limit: a bend sharper than it is a crease. `round` (metres) turns every corner of the profile into an arc, so a bottle whose shoulder is drawn as two straight runs shades as one smooth surface instead of a crease and a flat band: give bottles, jars and caps `round` 0.003 to 0.01 (for 10 to 30 cm), or draw the profile with enough points.",
+   "doc": "spins `[[radius, y], ...]` around Y. Either drawing direction works. A profile starting and ending at radius 0 is a closed solid; `closed` joins the last point to the first (a ring). `angle` is the sharp-corner limit: a bend sharper than it is a crease. `round` (metres) turns every corner of the profile into an arc of that radius. **A turned surface that shades as one smooth curve** (a shoulder, lip or rim drawn as two straight runs: bottles, jars, caps, vases): `round` 0.003 to 0.01 on a profile 10 to 30 cm tall, or draw the profile with enough points; at 0 each such bend shades as a crease beside a flat band. More `round` → a wider arc, the bend turning over a longer stretch of the profile; past half the shorter run beside a corner it changes nothing more (the arc stops there, so two arcs on one run never cross).",
    "params": {
     "angle": {
      "type": "number",
@@ -17529,7 +17763,7 @@
   },
   "inflate": {
    "inputs": 1,
-   "doc": "blows a closed mesh up like a pillow, a cloth with air in it settled to rest: puffy keys, throw pillows, balloon letters. `pressure` is the volume it ends at, as a multiple of the start; flat sides bulge and edges pinch. `shrink` (up to 0.3) shrinks the cloth before the air goes in, so it ends taut. Needs even triangles: a `box` with `segments` 16 or more, or `remesh` first.",
+   "doc": "blows a closed mesh up like a pillow, a cloth with air in it settled to rest: puffy keys, pillows, balloon letters. `pressure` is the volume it ends at, as a multiple of the start; flat sides bulge and edges pinch. `shrink` (up to 0.3) shrinks the cloth before the air goes in. `stretch` and `bend` are how easily the cloth gives (0 is rigid): only their ratio changes the shape, since the air always wins. `smooth` runs that many passes over the result, ironing out the facets a coarse mesh leaves in its wrinkles. Needs even triangles: a `box` with `segments` 16 or more, or `remesh` first.",
    "params": {
     "bend": {
      "type": "number",
@@ -18892,7 +19126,7 @@
   },
   "curtain": {
    "inputs": 0,
-   "doc": "a curtain gathered into pleats on a rail at y = `height`, let fall and settled by the cloth solver with its top held (about half a second); `wind` blows it sideways (+x) while it settles; `steps: 0` hangs it unsettled, in even folds with a straight hem (a sheer cafe curtain on the lower panes). `natural` (0 to 1; 0.7 to 0.9 for a lived-in room) hangs it as cloth really hangs: the heading gathered into tight even pleats at the rail, the folds below of their own widths and depths, opening out and wandering toward a heavier turned-up hem, the leading edge swung back a little. Slots: `cloth`, `rail`. Give the cloth `doubleSided: true` (and a little `translucency` for linen against a window).",
+   "doc": "a curtain gathered into pleats on a rail at y = `height`, let fall and settled by the cloth solver with its top held (about half a second); `wind` blows it sideways (+x) while it settles; `steps: 0` hangs it unsettled, in even folds with a straight hem (a sheer cafe curtain on the lower panes). `natural` (0 to 1; 0.7 to 0.9 for a lived-in room) hangs it as cloth really hangs: the heading gathered into tight even pleats at the rail, the folds below of their own widths and depths, opening out and wandering toward a heavier turned-up hem, the leading edge swung back a little. Slots: `cloth`, `rail`. Give the cloth `doubleSided: true`, and for linen against a window `translucency` (0.45 in a daylit room: more → the window's light comes through brighter, less → the curtain stands darker against it).",
    "params": {
     "fullness": {
      "type": "number",
@@ -19150,7 +19384,7 @@
   },
   "lamp": {
    "inputs": 0,
-   "doc": "a floor lamp, or `kind: \"table\"` (0.55 high, a turned base). The shade is an open, thin cone (top radius, bottom radius, height): give it `translucency` 0.5 to 0.8 and `doubleSided`, and put a `point` light at its middle (y = height - shade height / 2). Slots: `body`, `shade`, `bulb`.",
+   "doc": "a floor lamp, or `kind: \"table\"` (0.55 high, a turned base). The shade is an open, thin cone (top radius, bottom radius, height). A shade that glows and lights the room through itself: `translucency` 0.5 to 0.8 and `doubleSided` on the shade, a `point` light at its middle (y = height - shade height / 2); more `translucency` → a brighter shade and more of the bulb's light through it, less → a dimmer one. Slots: `body`, `shade`, `bulb`.",
    "params": {
     "base": {
      "type": "number",
@@ -19225,7 +19459,7 @@
   },
   "plant": {
    "inputs": 0,
-   "doc": "a pot with soil and a leafy plant: `stems` (about one per five leaves when left out) rise from the soil leaning out, with `leaves` on short stalks along their upper part, turning round each stem, larger and drooping more (`droop` 0 to 1) lower down, upright at the tip. `leaf` takes the `leaf` op's params (`outline: \"oval\"`, `ruffle`, `cup`...). The leaves carry colours (vertex colours): each leaf a shade of `leafColor` [[0.1, 0.22, 0.06], linear], young ones at the tips lighter, a paler midrib, a dry brown tip on `browning` [0.2] of the old ones. They show on an object of the leaves alone with a white material (`part: \"leaves\"`, `\"base\": \"#ffffff\"`, a green `translucencyColor`); the rest as a second object with `part: [\"pot\", \"soil\", \"stems\"]` (a list keeps those parts and their slots, so `materials` still lists all four). A floor plant is 30 to 50 leaves on 3 stems at 1.2 to 1.5 m; a sill plant 15 small ones on 5. `kind: \"fig\"` is a fiddle-leaf fig: leathery leaves wider toward their tip with a waist below, a sunken midrib and pale lateral veins (colours), a wavy edge, on stout petioles that arch up from the branch and bend down into the blade, and woody branches as thick as a thumb at the soil (give `stems` a bark brown); leave `leaf` out for its own leaves (what `leaf` sets wins; they are single sheets: a leaf with `thickness` takes a window's light through two faces and comes out much darker in Final). Use the same `kind` on both of the plant's objects. Slots: `pot`, `soil`, `leaves`, `stems`. Leaves want `translucency` 0.3 and `doubleSided`.",
+   "doc": "a pot with soil and a leafy plant: `stems` (about one per five leaves when left out) rise from the soil leaning out, with `leaves` on short stalks along their upper part, turning round each stem, larger and drooping more (`droop` 0 to 1) lower down, upright at the tip. `leaf` takes the `leaf` op's params (`outline: \"oval\"`, `ruffle`, `cup`...). The leaves carry colours (vertex colours): each leaf a shade of `leafColor` [[0.1, 0.22, 0.06], linear], young ones at the tips lighter, a paler midrib, a dry brown tip on `browning` [0.2] of the old ones. They show on an object of the leaves alone with a white material (`part: \"leaves\"`, `\"base\": \"#ffffff\"`, a green `translucencyColor`); the rest as a second object with `part: [\"pot\", \"soil\", \"stems\"]` (a list keeps those parts and their slots, so `materials` still lists all four). A floor plant is 30 to 50 leaves on 3 stems at 1.2 to 1.5 m; a sill plant 15 small ones on 5. `kind: \"fig\"` is a fiddle-leaf fig: leathery leaves wider toward their tip with a waist below, a sunken midrib and pale lateral veins (colours), a wavy edge, on stout petioles that arch up from the branch and bend down into the blade, and woody branches as thick as a thumb at the soil (give `stems` a bark brown); leave `leaf` out for its own leaves (what `leaf` sets wins; they are single sheets: a leaf with `thickness` takes a window's light through two faces and comes out much darker in Final). Use the same `kind` on both of the plant's objects. Slots: `pot`, `soil`, `leaves`, `stems`. Leaves want `doubleSided` and `translucency` about 0.3: more → the light behind them (a window) comes through brighter, less → they stand darker against it.",
    "params": {
     "browning": {
      "type": "number",
@@ -21471,6 +21705,310 @@
      "duration": 6,
      "seed": 53
     }
+   },
+   "elastic_tangle": {
+    "doc": "Flat braided laces woven round each other and pinned at both ends: the ends twist, orbit and draw in while the laces are pulled to the middle, so they cinch, coil and knot into a tight braid without passing through each other; for the last `settle` seconds the ends hold still and the knot settles (it rearranges for about 4 s, then its laces sleep).",
+    "params": {
+     "at": [
+      0,
+      0.52,
+      0
+     ],
+     "axis": [
+      1,
+      0,
+      0
+     ],
+     "rods": 12,
+     "nodes": 64,
+     "length": 1.48,
+     "radius": 0.017,
+     "spread": 0.13,
+     "turns": 1.75,
+     "palette": "reef",
+     "coloured": 10,
+     "twistTurns": 3,
+     "orbitTurns": 0.45,
+     "pull": 6.5,
+     "shrink": 0.8,
+     "substeps": 16,
+     "duration": 9.5,
+     "settle": 5,
+     "preroll": 0,
+     "seed": 17
+    }
+   },
+   "twisting_cables": {
+    "doc": "Glossy cables pinned at both ends, laid into a rope: the far end orbits the axis while each cable is turned back against the lay (as a rope is laid), and the cables are drawn to the axis, so they wind evenly round each other into a tight rope, then hold still for the last `settle` seconds. `twistTurns` is the twist each cable keeps besides: past about a turn a metre it buckles them into coiled loops (plectonemes).",
+    "params": {
+     "at": [
+      0,
+      0.55,
+      0
+     ],
+     "axis": [
+      1,
+      0,
+      0
+     ],
+     "rods": 8,
+     "nodes": 64,
+     "length": 1.4,
+     "radius": 0.019,
+     "spread": 0.085,
+     "style": "lacquer",
+     "palette": "ink",
+     "orbitTurns": 1.5,
+     "twistTurns": 0.5,
+     "endPull": 0.075,
+     "substeps": 20,
+     "duration": 12,
+     "settle": 8.5,
+     "preroll": 0,
+     "seed": 23
+    }
+   },
+   "braided_cords": {
+    "doc": "Round braided cords dropped onto the colliders below them (a ground plane and any given): they drape, slide off and coil on the floor, touching each other and never passing through, and come to rest (they lie still once they have settled).",
+    "params": {
+     "at": [
+      0,
+      0.82,
+      0
+     ],
+     "axis": [
+      1,
+      0,
+      0
+     ],
+     "rods": 8,
+     "nodes": 64,
+     "length": 1.4,
+     "radius": 0.018,
+     "spread": 0.15,
+     "palette": "trail",
+     "ground": 0,
+     "colliders": [],
+     "pin": "none",
+     "twist": 1.4,
+     "substeps": 18,
+     "duration": 7,
+     "preroll": 0,
+     "seed": 31
+    }
+   },
+   "head_of_hair": {
+    "doc": "Long hair on a head: grown on a scene object's mesh (`head`, the part in `mask`: a vertex group, a vertex colour or a painted picture), following it as it moves, turns or is skinned, or on a sphere at `at`; it falls on the shoulders and the back (give them as `colliders`), slides and swings, stirred by the air.",
+    "params": {
+     "head": null,
+     "mask": null,
+     "region": null,
+     "at": [
+      0,
+      1.6,
+      0
+     ],
+     "radius": 0.1,
+     "attach": null,
+     "guides": 3000,
+     "clones": 90000,
+     "points": 17,
+     "length": [
+      0.34,
+      0.42
+     ],
+     "width": [
+      0.0001,
+      0.00004
+     ],
+     "clumps": 160,
+     "clumpAmount": 0.5,
+     "wave": 0.2,
+     "curl": 0,
+     "frizz": 0.05,
+     "parting": null,
+     "fringe": null,
+     "melanin": 0.45,
+     "redness": 0.3,
+     "roughness": 0.26,
+     "rootColor": null,
+     "tipColor": null,
+     "stiffness": 0.3,
+     "damping": 0.7,
+     "colliders": [],
+     "wind": null,
+     "turbulence": 0.4,
+     "substeps": 6,
+     "duration": 5,
+     "preroll": 1,
+     "seed": 21
+    }
+   },
+   "wet_hair": {
+    "doc": "Wet hair on a head: heavy, limp strands stuck together in tight glossy clumps, lying flat on the head and the shoulders, darker than dry; the same fields as head_of_hair.",
+    "params": {
+     "head": null,
+     "mask": null,
+     "region": null,
+     "at": [
+      0,
+      1.6,
+      0
+     ],
+     "radius": 0.1,
+     "attach": null,
+     "guides": 3000,
+     "clones": 90000,
+     "points": 17,
+     "length": [
+      0.34,
+      0.42
+     ],
+     "width": [
+      0.0001,
+      0.00004
+     ],
+     "clumps": 260,
+     "clumpAmount": 0.9,
+     "wave": 0.05,
+     "curl": 0,
+     "frizz": 0,
+     "parting": null,
+     "fringe": null,
+     "melanin": 0.6,
+     "redness": 0.3,
+     "roughness": 0.15,
+     "rootColor": null,
+     "tipColor": null,
+     "stiffness": 0.15,
+     "damping": 1.4,
+     "colliders": [],
+     "wind": null,
+     "turbulence": 0.15,
+     "substeps": 6,
+     "duration": 5,
+     "preroll": 1,
+     "seed": 21
+    }
+   },
+   "fur_ball": {
+    "doc": "Short dense fur covering a scene object's mesh (`object`; all of it, or the part in `mask`), squashing, turning and moving with it, or a ball at `at`; the fur lags, flattens and springs back.",
+    "params": {
+     "object": null,
+     "mask": null,
+     "at": [
+      0,
+      0.3,
+      0
+     ],
+     "radius": 0.12,
+     "attach": null,
+     "guides": 4000,
+     "clones": 110000,
+     "points": 10,
+     "length": [
+      0.034,
+      0.048
+     ],
+     "width": [
+      0.00016,
+      0.00005
+     ],
+     "clumps": 900,
+     "clumpAmount": 0.3,
+     "wave": 0.15,
+     "frizz": 0.2,
+     "melanin": 0.3,
+     "redness": 0.5,
+     "roughness": 0.42,
+     "rootColor": "#2a160a",
+     "tipColor": "#e0903c",
+     "stiffness": 0.5,
+     "damping": 1.2,
+     "colliders": [],
+     "wind": null,
+     "turbulence": 0.2,
+     "substeps": 6,
+     "duration": 4,
+     "preroll": 0.6,
+     "seed": 7
+    }
+   },
+   "particles": {
+    "doc": "A particle emitter of your own: particles born at a point, in a ball, a box or a ring at `at`, or on a scene object's surface (`shape: \"object\"`, `object`: its id), thrown along `direction` (or straight out of the shape, `outward`) within `spread` degrees, pulled by `gravity` (× 9.8 m/s²), slowed by the air (`drag`), carried by `wind` and curled by `turbulence` (eddies `turbulenceSize` m across). They hit the floor (`floor`, at `ground`) and the scene objects named in `collide` (each by its own triangles) and `response`: bounce, slide, stick or kill. `look`: \"glow\" (glowing dots: they bloom, and light the set in Final), \"sparks\" (hot streaks along their motion), \"soft\" (cards lit and shadowed by the scene's lights: `texture` smoke, dust, snow, leaf, drop, spark, or none for a soft spot; `density` 0..1 is how opaque each card is, `grow` their size at the end of their life × the start's) or \"solid\" (lit balls that cast shadows). `selfCollide`: the particles hit each other, each by its own size (balls bounce off one another and heap; finer steps, so it costs more). `with`: the id of another sim of the Scene (\"physics\": the Scene's own physics bodies): the particles run inside that sim's solve, so its rigid pieces throw them, its smoke carries them (`carry` 1/s, 0: not) and they bounce off its cloth, hair, grains or soft bodies and shove them (`push`, 0: they pass through); the host keeps its own clip, and the particles are born inside theirs. `trail`: seconds of its own path each particle draws behind it, a strip `trailWidth` of the particle's width that thins to nothing (0: none; `trailPoints` 2..16 places kept, more for a path that bends fast); a real trail, bent by wind, turbulence and bounces, not a streak along the speed. Keys (`{ keys: [{ t, v, ease }] }`, seconds of this clip) on `rate`, `at`, `radius`, `area`, `spread`, `gravity`, `drag`, `wind`, `turbulence`, `bounce`, `friction`. The whole system's `opacity`, `fadeIn` and `fadeOut` are every recipe's.",
+    "params": {
+     "shape": "sphere",
+     "at": [
+      0,
+      0.5,
+      0
+     ],
+     "radius": 0.05,
+     "area": [
+      0.4,
+      0.05,
+      0.4
+     ],
+     "object": null,
+     "outward": false,
+     "direction": [
+      0,
+      1,
+      0
+     ],
+     "spread": 30,
+     "rate": 600,
+     "burst": 0,
+     "life": [
+      1.2,
+      2.2
+     ],
+     "speed": [
+      0.8,
+      1.6
+     ],
+     "gravity": 1,
+     "drag": 0.5,
+     "wind": [
+      0,
+      0,
+      0
+     ],
+     "turbulence": 0.8,
+     "turbulenceSize": 0.7,
+     "floor": true,
+     "ground": 0,
+     "collide": [],
+     "response": "bounce",
+     "bounce": 0.35,
+     "friction": 0.4,
+     "look": "glow",
+     "texture": "none",
+     "size": [
+      0.006,
+      0.012
+     ],
+     "color": [
+      "#ffd27a",
+      "#ff9a3c",
+      "#ff6a1f"
+     ],
+     "strength": 3,
+     "density": 1,
+     "grow": 1,
+     "shadows": false,
+     "stretch": 1.5,
+     "selfCollide": false,
+     "with": null,
+     "carry": 3,
+     "push": 1,
+     "trail": 0,
+     "trailWidth": 0.6,
+     "trailPoints": 8,
+     "duration": 6,
+     "preroll": 0,
+     "seed": 1
+    }
    }
   },
   "recipeKeys": [
@@ -21507,7 +22045,8 @@
    "recipe",
    "note",
    "gas",
-   "transform"
+   "transform",
+   "join"
   ],
   "ops": [
    "emit",
@@ -21526,10 +22065,12 @@
    "advectByField",
    "integrate",
    "collide",
+   "trail",
    "age",
    "kill",
    "neighbors",
    "separate",
+   "contacts",
    "flock",
    "avoid",
    "swirl",
@@ -21543,7 +22084,10 @@
    "grains",
    "softbody",
    "xpbd",
+   "groom",
    "push",
+   "rod",
+   "rods",
    "body",
    "stack",
    "scatter",
@@ -22319,6 +22863,19 @@
      }
     }
    },
+   "trail": {
+    "params": {
+     "points": {
+      "type": "int",
+      "min": 2,
+      "max": 16
+     },
+     "length": {
+      "type": "number",
+      "keyable": true
+     }
+    }
+   },
    "age": {
     "params": {}
    },
@@ -22365,6 +22922,22 @@
       "type": "number"
      },
      "strength": {
+      "type": "number",
+      "keyable": true
+     }
+    }
+   },
+   "contacts": {
+    "params": {
+     "stiffness": {
+      "type": "number",
+      "keyable": true
+     },
+     "bounce": {
+      "type": "number",
+      "keyable": true
+     },
+     "friction": {
       "type": "number",
       "keyable": true
      }
@@ -22689,6 +23262,10 @@
      },
      "bend": {
       "type": "number"
+     },
+     "layer": {
+      "type": "int",
+      "min": 0
      }
     }
    },
@@ -23029,6 +23606,18 @@
      "collide": {
       "type": "bool"
      },
+     "selfPasses": {
+      "type": "int",
+      "min": 1,
+      "max": 16
+     },
+     "layerShock": {
+      "type": "number",
+      "min": 1
+     },
+     "detangle": {
+      "type": "bool"
+     },
      "cell": {
       "type": [
        "number",
@@ -23044,6 +23633,215 @@
      },
      "params": {
       "type": "object"
+     }
+    }
+   },
+   "groom": {
+    "params": {
+     "scalp": {
+      "type": "object"
+     },
+     "attach": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "seed": {
+      "type": "int"
+     },
+     "guides": {
+      "type": "int",
+      "min": 1,
+      "max": 65536
+     },
+     "clones": {
+      "type": "int",
+      "min": 0,
+      "max": 1000000
+     },
+     "points": {
+      "type": "int",
+      "min": 4,
+      "max": 64
+     },
+     "length": {
+      "type": [
+       "number",
+       "vec2"
+      ]
+     },
+     "lengthJitter": {
+      "type": "number",
+      "min": 0,
+      "max": 0.95
+     },
+     "width": {
+      "type": [
+       "number",
+       "vec2"
+      ]
+     },
+     "clumps": {
+      "type": "int",
+      "min": 0
+     },
+     "clumpAmount": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "curl": {
+      "type": "number",
+      "min": 0,
+      "max": 2
+     },
+     "curlFreq": {
+      "type": "number"
+     },
+     "frizz": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "droop": {
+      "type": "number",
+      "min": 0,
+      "max": 2
+     },
+     "lean": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "wave": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "waveFreq": {
+      "type": "number"
+     },
+     "tipWind": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "spread": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "streak": {
+      "type": "number",
+      "min": 0,
+      "max": 0.2
+     },
+     "stray": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "parting": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "min": -0.8,
+      "max": 0.8
+     },
+     "fringe": {
+      "type": [
+       "number",
+       "null"
+      ],
+      "min": 0,
+      "max": 1
+     },
+     "lay": {
+      "type": "string",
+      "values": [
+       "out",
+       "along"
+      ]
+     },
+     "air": {
+      "type": [
+       "array",
+       "string"
+      ]
+     },
+     "material": {
+      "type": "object"
+     },
+     "iterations": {
+      "type": "int",
+      "min": 1,
+      "max": 8
+     },
+     "stiffness": {
+      "type": "number",
+      "keyable": true
+     },
+     "rootStiffness": {
+      "type": "number",
+      "keyable": true
+     },
+     "curlMemory": {
+      "type": "number",
+      "keyable": true
+     },
+     "damping": {
+      "type": "number",
+      "keyable": true
+     },
+     "friction": {
+      "type": "number",
+      "keyable": true
+     },
+     "drag": {
+      "type": "number",
+      "keyable": true
+     },
+     "dragAlong": {
+      "type": "number",
+      "keyable": true
+     },
+     "gravity": {
+      "type": [
+       "vec3",
+       "number"
+      ],
+      "keyable": true
+     },
+     "maxSpeed": {
+      "type": "number",
+      "keyable": true
+     },
+     "margin": {
+      "type": "number",
+      "keyable": true
+     },
+     "ftlDamping": {
+      "type": "number",
+      "keyable": true
+     },
+     "selfVolume": {
+      "type": "number",
+      "keyable": true
+     },
+     "selfFriction": {
+      "type": "number",
+      "keyable": true
+     },
+     "selfGrid": {
+      "type": "int",
+      "min": 16,
+      "max": 96
+     },
+     "rootZone": {
+      "type": "number",
+      "min": 0
      }
     }
    },
@@ -23069,6 +23867,245 @@
      "bounce": {
       "type": "number",
       "keyable": true
+     }
+    }
+   },
+   "rod": {
+    "params": {
+     "layout": {
+      "type": "string",
+      "values": [
+       "bundle",
+       "braid",
+       "helix",
+       "ring",
+       "paths"
+      ]
+     },
+     "count": {
+      "type": "int",
+      "min": 1,
+      "max": 256
+     },
+     "nodes": {
+      "type": "int",
+      "values": [
+       32,
+       64,
+       128,
+       256
+      ]
+     },
+     "paths": {
+      "type": "array"
+     },
+     "length": {
+      "type": "number",
+      "min": 0
+     },
+     "radius": {
+      "type": "number",
+      "min": 0
+     },
+     "at": {
+      "type": [
+       "vec3",
+       "number"
+      ]
+     },
+     "rot": {
+      "type": [
+       "vec3",
+       "number"
+      ]
+     },
+     "axis": {
+      "type": [
+       "vec3",
+       "number"
+      ]
+     },
+     "spread": {
+      "type": "number",
+      "min": 0
+     },
+     "turns": {
+      "type": "number"
+     },
+     "wave": {
+      "type": "number",
+      "min": 0
+     },
+     "twist": {
+      "type": "number"
+     },
+     "curl": {
+      "type": "number",
+      "min": 0,
+      "max": 1
+     },
+     "shrink": {
+      "type": "number",
+      "min": 0.25,
+      "max": 2
+     },
+     "pin": {
+      "type": "string",
+      "values": [
+       "none",
+       "start",
+       "end",
+       "ends"
+      ]
+     },
+     "palette": {
+      "type": [
+       "string",
+       "array"
+      ]
+     },
+     "color": {
+      "type": [
+       "string",
+       "array"
+      ]
+     },
+     "coloured": {
+      "type": "int",
+      "min": 0
+     },
+     "seed": {
+      "type": "int"
+     },
+     "startAt": {
+      "type": [
+       "vec3",
+       "number"
+      ],
+      "keyable": true
+     },
+     "endAt": {
+      "type": [
+       "vec3",
+       "number"
+      ],
+      "keyable": true
+     },
+     "startPull": {
+      "type": "number",
+      "keyable": true
+     },
+     "endPull": {
+      "type": "number",
+      "keyable": true
+     },
+     "startTwist": {
+      "type": "number",
+      "keyable": true
+     },
+     "endTwist": {
+      "type": "number",
+      "keyable": true
+     },
+     "endOrbit": {
+      "type": "number",
+      "keyable": true
+     }
+    }
+   },
+   "rods": {
+    "params": {
+     "bend": {
+      "type": "number",
+      "keyable": true,
+      "min": 0
+     },
+     "twist": {
+      "type": "number",
+      "keyable": true,
+      "min": 0
+     },
+     "density": {
+      "type": "number",
+      "keyable": true,
+      "min": 0
+     },
+     "damping": {
+      "type": "number",
+      "keyable": true,
+      "min": 0
+     },
+     "friction": {
+      "type": "number",
+      "keyable": true,
+      "min": 0
+     },
+     "separate": {
+      "type": "number",
+      "keyable": true,
+      "min": 0
+     },
+     "relax": {
+      "type": "number",
+      "keyable": true,
+      "min": 0,
+      "max": 1
+     },
+     "pull": {
+      "type": "number",
+      "keyable": true
+     },
+     "shrink": {
+      "type": "number",
+      "keyable": true,
+      "min": 0.25,
+      "max": 2
+     },
+     "gravity": {
+      "type": [
+       "vec3",
+       "number"
+      ],
+      "keyable": true
+     },
+     "iterations": {
+      "type": "int",
+      "min": 1,
+      "max": 16
+     },
+     "contactPasses": {
+      "type": "int",
+      "min": 0,
+      "max": 8
+     },
+     "maxSpeed": {
+      "type": "number",
+      "min": 0
+     },
+     "selfCollide": {
+      "type": "bool"
+     },
+     "collide": {
+      "type": "bool"
+     },
+     "ribbon": {
+      "type": [
+       "bool",
+       "object"
+      ]
+     },
+     "sleep": {
+      "type": "bool"
+     },
+     "sleepWithin": {
+      "type": "number",
+      "min": 0,
+      "max": 0.05
+     },
+     "sleepTime": {
+      "type": "number",
+      "min": 0.1,
+      "max": 5
      }
     }
    },
@@ -23783,7 +24820,8 @@
    "torus",
    "plane",
    "heightfield",
-   "object"
+   "object",
+   "ellipsoid"
   ]
  },
  "textureGraph": {
@@ -26835,6 +27873,12 @@
    "window",
    "blinds",
    "leaves"
+  ],
+  "lightPatterns": [
+   "window",
+   "blinds",
+   "leaves",
+   "softbox"
   ],
   "metals": [
    "gold",

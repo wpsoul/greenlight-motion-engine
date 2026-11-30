@@ -18,6 +18,14 @@ export function lensOf({ projection, orthoHeight, shift, tilt, tiltRotation }, {
   return { ortho, height, shift: [sx, sy], tilt: ortho ? 0 : t, tiltRotation: Number.isFinite(tiltRotation) ? tiltRotation : 0 };
 }
 
+/** (lensshift) The editor's Camera layer's lens shift as the world's camera takes it (projectCamera.js cameraLensShift, the scene camera's
+ *  `shift` sense: shares of the frame, x sliding it right, y raising it), clamped as lensOf clamps; null when there is none. */
+export function lensShiftOf(s) {
+  if (!Array.isArray(s)) return null;
+  const x = Number.isFinite(s[0]) ? Math.min(2, Math.max(-2, s[0])) : 0, y = Number.isFinite(s[1]) ? Math.min(2, Math.max(-2, s[1])) : 0;
+  return x || y ? [x, y] : null;
+}
+
 /** The tilted plane's normal in the camera's own space (x right, y up, looking down -z), toward the camera: a tilt leans the plane's top
  *  away from the camera (the ground a camera looks down on, all of it sharp); `rotation` turns the hinge about the view. */
 export function tiltNormal(tilt, rotation = 0) {

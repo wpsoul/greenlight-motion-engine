@@ -9,6 +9,8 @@ import { clampTransitionSoundCue, createTransitionSoundCues } from '../advancedT
 import { collectBackgroundUrls } from '../backgroundLayer';
 import { buildParentIndex } from '../keyframeParenting';
 import { RIG_MEDIA_TYPE } from '../rig3d';
+import { evaluatePropertyTrack } from '../gsapTransitions';
+import { bakeParticleTracks } from '../worldParticles.js';
 import { getTimelineLayout } from '../speedUtils';
 import { SEQUENCE_MAX_DEPTH, isContainerClip } from '../types';
 
@@ -212,7 +214,10 @@ export function deriveRigEntries({ channels, clipsMap, layoutMap }) {
       out.push({
         startTime: layout[i].startTime,
         endTime: layout[i].endTime,
-        rig: item.rig,
+        // (particles3d) a particle system's tracks are baked into its params as the sim's own keys (worldParticles.js): this rig is the
+        // one the world is built from, so a preview, an export and a render farm all run the same sim. The layer's own rig is untouched
+        // (the same object when it has no such track).
+        rig: bakeParticleTracks(item.rig, item.propertyKeyframes, layout[i].endTime - layout[i].startTime, evaluatePropertyTrack),
         // The `sc:` / `scc:` tracks, kept beside the rig so the animated value can
         // be resolved per frame. The RAW rig above stays untouched: a light drag in
         // the 3D view writes back to it, and writing back to a keyframed snapshot

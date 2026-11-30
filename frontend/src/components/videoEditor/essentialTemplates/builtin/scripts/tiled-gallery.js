@@ -605,7 +605,6 @@ export default {
           shapeFillColor: g.pic, borderRadius: r6(Math.min(radius, Math.min(w, h) / (2 * zr * s)) * zr * s) });
       }
     }
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a tile plays once (no loop yet).');
     return { duration: D, layers: [...tileLayers, ...layers], warnings };
   },
 };

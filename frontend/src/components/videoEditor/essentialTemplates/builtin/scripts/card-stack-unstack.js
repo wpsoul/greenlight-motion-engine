@@ -822,7 +822,6 @@ export default {
       if (tEnd > Math.max(x0, xh) + 1e-9) emitPhase(c, 'leave', Math.max(x0, xh), tEnd, 'X');
     }
     if (cards.some((c) => c.label) && !/^\s*['"]?Inter\b/i.test(family)) warnings.push('Labels are fitted and centred by Inter\'s measures: another font may sit a little off.');
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a card plays once (no loop yet).');
     const ordered = layers.map((ly, j) => [ly, j]).sort((a, b) => a[0].ord[0] - b[0].ord[0] || a[0].ord[1] - b[0].ord[1] || a[1] - b[1])
       .map(([ly]) => { const { ord, ...rest } = ly; return rest; });
     if (estimated) warnings.push('No text metrics from the host: the labels are sized from an estimate (0.55 em a letter).');

@@ -36,11 +36,51 @@ const DEFAULT_H = 720;
 // MAGNIFIED: channel N drew D / (D − Z_STEP·N) larger than placed (0.5 % at 100 channels, 2 % at 430), pushing
 // every off-centre layer outward. Each channel group is scaled back by (D − z) / D about the frame centre, so a
 // flat layer lands at exactly its position and size wherever it sits in the stack.
+//
+// Why the stack is there at all: every whole-scene render (the top level's direct pass, a sequence's plain path) leaves
+// the order to three's transparent sort, by depth, and coplanar layers would tie and fall to creation order; in the
+// depth mode (a model in the stack, depth occlusion) layers test and write depth, and coplanar ones would fight.
+//
+// (enginefix) That position-and-scale pair is a homothety about the NEUTRAL eye (0, 0, D): every point stays on its
+// ray from there, so it cancels only for a camera at that eye. A tilted, dollied, orbiting or panned camera saw each
+// layer moved sideways by about its z × the eye's offset / D — 3 px for the 120th layer at a 15.6° tilt, 12 px for the
+// 400th, 28 px under a 32° orbit. aimChannelStack re-centres the same homothety on the eye of the camera that films
+// the channel, once per frame: the comp plane still moves exactly z along world z (the sort, the depth mode and the
+// plane tests see the same steps), and every point stays on its ray from that eye, so nothing moves on screen.
 const Z_STEP = 0.1;
-function stackChannel(cs, z, videoH) {
-  cs.group.position.z = z;
+export function stackChannel(cs, z, videoH) {
+  cs.group.position.set(0, 0, z);
   const d = getPerspectiveDistance(videoH || DEFAULT_H);
   cs.group.scale.setScalar(d > z ? (d - z) / d : 1);
+  cs.stackZ = z;
+  cs.stackD = d;
+}
+
+// The eye counts as the neutral one within this fraction of D (a roll-only pose lands a hair off it), and the
+// homothety is kept within 0.5–1.5 (a camera nearly edge-on to the comp, or inside the stack, keeps the old stack).
+const NEUTRAL_EYE_EPS = 1e-6;
+const MAX_STACK_RATIO = 0.5;
+
+/**
+ * Centre channel `cs`'s stack on `eye`, the world position of the camera that films it this frame (null: neutral).
+ * The neutral eye keeps the old transform exactly. True when the stack was aimed off the neutral eye.
+ */
+export function aimChannelStack(cs, eye) {
+  const z = cs?.stackZ;
+  const d = cs?.stackD;
+  if (!(z > 0) || !(d > 0)) return false;
+  const g = cs.group;
+  const tol = NEUTRAL_EYE_EPS * d;
+  const s = eye ? z / eye.z : NaN;
+  if (!eye || (Math.abs(eye.x) <= tol && Math.abs(eye.y) <= tol && Math.abs(eye.z - d) <= tol)
+    || !Number.isFinite(s) || Math.abs(s) > MAX_STACK_RATIO) {
+    g.position.set(0, 0, z);
+    g.scale.setScalar(d > z ? (d - z) / d : 1);
+    return false;
+  }
+  g.position.set(eye.x * s, eye.y * s, z);
+  g.scale.setScalar(1 - s);
+  return true;
 }
 
 export function createChannelState(soundEnabled, W = DEFAULT_W, H = DEFAULT_H) {
@@ -247,6 +287,10 @@ export function disposeSequenceState(st) {
     st.gridGuide = null;
   }
   try { st.rt?.dispose(); } catch { /* no-op */ }
+  // (behind) the nested layers' depth for a BEHIND matte (behindDepthPass.js)
+  try { st.behindDepthRT?.depthTexture?.dispose(); st.behindDepthRT?.dispose(); } catch { /* no-op */ }
+  st.behindDepthRT = null;
+  st.behindDepth = null;
 }
 
 // Drop sequence states whose items no longer exist at any level.

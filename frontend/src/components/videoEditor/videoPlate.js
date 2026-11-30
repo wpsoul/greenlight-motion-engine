@@ -26,10 +26,14 @@
 // (`videoPlateScale`; layerMesh.js `fxFrame`). They stay on the same pixels of the
 // footage however the picture is now sized.
 
+import { createFrameCache } from './frameCache.js';
+
 const MAX_CACHE = 96;
 
-// url -> { status: 'loading' | 'ready' | 'failed', width, height }
-const sizeCache = new Map();
+// url -> { status: 'loading' | 'ready' | 'failed', width, height }. Never evicts a size the frame being drawn (or the
+// last one) used (frameCache.js), the same fix as imagePlate.js: past 96 distinct videos in one frame the old
+// first-in-first-out cap evicted a size the same frame needed next.
+const sizeCache = createFrameCache(MAX_CACHE);
 const sizeListeners = new Set();
 // itemId -> { width, height, frameWidth, frameHeight }, published by the render pass
 const plates = new Map();
@@ -57,13 +61,6 @@ export function subscribeVideoPlate(listener) {
   };
 }
 
-function evict() {
-  while (sizeCache.size > MAX_CACHE) {
-    const oldest = sizeCache.keys().next().value;
-    sizeCache.delete(oldest);
-  }
-}
-
 /**
  * Display size of a video url (rotation applied, as the browser presents it), or
  * null while it is still loading, when it failed, or outside a browser.
@@ -74,7 +71,6 @@ function getVideoSize(url) {
   if (!entry) {
     entry = { status: 'loading', width: 0, height: 0 };
     sizeCache.set(url, entry);
-    evict();
     const video = document.createElement('video');
     video.preload = 'metadata';
     video.muted = true;

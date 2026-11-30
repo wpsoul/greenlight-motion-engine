@@ -25,6 +25,31 @@ export const engineSettle = (getHandle) => () => {
   return Promise.race([handle.settle(), new Promise((resolve) => { timer = setTimeout(resolve, SETTLE_CAP_MS); })]).finally(() => clearTimeout(timer));
 };
 
+// A WebGL context lost for good draws every frame black and raises nothing: check before and after
+// exports/stills (mirrors VideoProjectRenderPage.jsx), giving webglcontextrestored a brief moment first.
+const WEBGL_LOST = '[webgl-lost]';
+export async function assertRendererAlive(player, when) {
+  if (!player?.isRendererLost?.()) return;
+  for (let i = 0; i < 30 && player.isRendererLost(); i += 1) await new Promise((r) => setTimeout(r, 100));
+  if (player.isRendererLost()) {
+    throw new Error(`${WEBGL_LOST} The browser lost its WebGL context ${when} and did not get it back, so every frame would be black.`);
+  }
+}
+export async function onLiveRenderer(player, when, run) {
+  let out;
+  try {
+    out = await run();
+  } catch (e) {
+    const message = String(e?.message || e);
+    if (player?.isRendererLost?.() && !message.includes(WEBGL_LOST)) {
+      throw new Error(`${WEBGL_LOST} The browser lost its WebGL context ${when}: ${message.slice(0, 300)}`);
+    }
+    throw e;
+  }
+  await assertRendererAlive(player, when);
+  return out;
+}
+
 export const EngineCanvas = forwardRef(function EngineCanvas(props, ref) {
   const {
     channels, clips, isPlaying = false, setIsPlaying, currentTime = 0, setCurrentTime,
@@ -107,6 +132,7 @@ export const EngineCanvas = forwardRef(function EngineCanvas(props, ref) {
   useImperativeHandle(ref, () => (engine && ready ? {
     exportVideo: (...args) => engine.exportVideo(...args),
     captureFrameAtTime: (time, opts) => engine.captureFrameAtTime(time, opts),
+    isRendererLost: () => Boolean(engine.isRendererLost?.()),
     isWebCodecsSupported,
     settle: () => new Promise((resolve) => { settleWaiters.current.push(resolve); setSettleTick((t) => t + 1); }),
     engine,

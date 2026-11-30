@@ -30,6 +30,8 @@ import * as THREE from 'three';
 import { getPreviewTier } from './previewDeviceTier.js';
 import { notePerfRenderer } from './perfRegistry.js';
 import { textureSideLimit } from '../../world3d/gpuLimits.js';
+import { classicThree } from './threeClassic.js';
+import { engineForPreference, normalizeVideoRenderer, noteWebGpuUnavailable } from './videoRendererPreference.js';
 /*
  * `three/webgpu` IS NOT IMPORTED HERE — it is 1.9 MB of source, and a static
  * import puts it in the editor's chunk for every user, including the ones whose
@@ -207,6 +209,13 @@ function unavailable(detail) {
   return err;
 }
 
+// A WebGPU start abandoned because another session took over: says nothing about this computer (fallBackFromWebGpu).
+function sessionChanged(detail) {
+  const err = unavailable(detail);
+  err.sessionChanged = true;
+  return err;
+}
+
 /**
  * Build the editor's renderer. Returns `{ renderer, backendName, ready }`, the
  * renderer already constructed and configured, and `ready` resolving when it can
@@ -219,7 +228,13 @@ export function createVideoRenderer({ canvas, backend = 'webgl', width, height }
   const params = { ...WEBGL_PARAMS, preserveDrawingBuffer: getPreviewTier().preserveDrawingBuffer };
   notePerfRenderer({ backend: backend === 'webgpu' ? 'webgpu' : 'webgl', preserveDrawingBuffer: params.preserveDrawingBuffer });
   if (backend !== 'webgpu') {
-    const renderer = new THREE.WebGLRenderer({ canvas, ...params });
+    // The WebGL renderer is in three's WebGL build, which loads only for this engine (threeClassic.js).
+    const classic = classicThree();
+    if (!classic) {
+      throw new Error('videoRenderer: await initMaterialBackend() before creating a WebGL renderer '
+        + '(it loads three\'s WebGL build; the Player waits for it as materialsReady).');
+    }
+    const renderer = new classic.WebGLRenderer({ canvas, ...params });
     configureRenderer(renderer, width, height);
     return { renderer, backendName: 'webgl', ready: Promise.resolve(renderer) };
   }
@@ -256,7 +271,7 @@ export function createVideoRenderer({ canvas, backend = 'webgl', width, height }
     if (preflight?.generation === rendererGeneration) preflight = null;
     if (!probe.ok) throw unavailable(probe.reason);
     if (activeRenderer !== 'webgpu' || activeRendererGeneration !== rendererGeneration) {
-      throw unavailable('the renderer session changed during adapter initialization');
+      throw sessionChanged('the renderer session changed during adapter initialization');
     }
     /*
      * WE CREATE THE DEVICE, NOT THREE — and this is not an optimisation.
@@ -330,7 +345,7 @@ export function createVideoRenderer({ canvas, backend = 'webgl', width, height }
     }
     if (activeRenderer !== 'webgpu' || activeRendererGeneration !== rendererGeneration) {
       try { device?.destroy(); } catch { /* no-op */ }
-      throw unavailable('the renderer session changed during device initialization');
+      throw sessionChanged('the renderer session changed during device initialization');
     }
     try {
       await renderer.init();
@@ -348,7 +363,7 @@ export function createVideoRenderer({ canvas, backend = 'webgl', width, height }
     }
     if (activeRenderer !== 'webgpu' || activeRendererGeneration !== rendererGeneration) {
       try { renderer.dispose(); } catch { /* no-op */ }
-      throw unavailable('the renderer session changed during backend initialization');
+      throw sessionChanged('the renderer session changed during backend initialization');
     }
     /*
      * World View draws real MeshStandardMaterial geometry straight to the canvas
@@ -428,21 +443,24 @@ function configureRenderer(renderer, width, height) {
 }
 
 /**
- * Which backend the editor builds. WebGL is the explicit shipping default;
- * WebGPU is a global opt-in from App Settings.
+ * Which backend the editor builds. The default App Settings value is 'auto':
+ * WebGPU on a computer that can run it, WebGL otherwise
+ * (videoRendererPreference.engineForPreference). 'webgl' and 'webgpu' are
+ * explicit picks.
  *
- * The default stayed WebGL for as long as a WebGPU renderer could not run the
- * app's GLSL `ShaderMaterial`s at all. Every shader family now has a TSL twin
- * behind materialFactory.js, and `tests/webgpu-migration` (`npm run gate`) is
- * the evidence: each family diffed against the GLSL original it replaces.
+ * Every shader family has a TSL twin behind materialFactory.js, and
+ * `tests/webgpu-migration` (`npm run gate`) is the evidence: each family diffed
+ * against the GLSL original it replaces. Every built-in adjustment effect has a
+ * WebGPU body (`tests/webgpu-migration/effect_body_coverage.mjs`).
  *
- * BOTH PIPELINES ARE SUPPORTED, AND WEBGL IS THE DEFAULT FOR NOW.
+ * BOTH PIPELINES ARE SUPPORTED. The product runs WebGL + hand-written GLSL and
+ * WebGPU + TSL nodes side by side, until WebGL is removed.
  *
- * The product runs two complete pipelines side by side: WebGL + hand-written
- * GLSL (the default today) and WebGPU + TSL nodes (app-wide, opt-in). This
- * is deliberate, not a transitional accident — WebGPU is where the app is
- * going, and WebGL is what ships until the TSL side has coverage matching the
- * whole feature surface.
+ * A green gate is not enough to keep WebGPU the default: an earlier flip passed
+ * the gate and still shipped effects Y-flipped wherever they sampled a render
+ * target, effects with no TSL body that took the editor down, and a reversed
+ * smoothstep that WGSL rejects at compile time. A new effect, transition or
+ * render-target consumer is checked on WebGPU, driven through the app.
  *
  * WHAT THAT REQUIRES OF THE CODE: a clean division, so removing WebGL later is
  * a deletion rather than a rewrite. The seam is this file plus
@@ -454,15 +472,17 @@ function configureRenderer(renderer, width, height) {
  * `?veRenderer=webgl|webgpu` remains the diagnostic override for bisecting a
  * difference and for the lab pairs' ground truth.
  *
- * WHAT DOES NOT HAPPEN HERE: a fallback. If WebGPU cannot run, `createVideoRenderer`
- * REJECTS and the editor says so in words — it never quietly returns 'webgl',
- * because a pipeline silently running on the other backend makes every
- * measurement taken on it a lie (see this file's header, rule 2).
+ * WHAT DOES NOT HAPPEN HERE: a fallback inside a session. If WebGPU cannot run,
+ * `createVideoRenderer` REJECTS — it never quietly returns 'webgl', because a
+ * pipeline silently running on the other backend makes every measurement taken
+ * on it a lie (see this file's header, rule 2). Under the automatic choice the
+ * rejection ends the session and a NEW one is built on WebGL
+ * (fallBackFromWebGpu), which then reports 'webgl' everywhere, exports included.
+ * An explicit WebGPU pick shows the error in words instead.
  *
- * Three features cannot render on WebGPU at all, because they compile GLSL
+ * Two features cannot render on WebGPU at all, because they compile GLSL
  * supplied at runtime. They are detected in the open project, by name, in
- * webgpuPreflight.js — which is what makes flipping this default safe to do
- * before those features are removed.
+ * webgpuPreflight.js; under the automatic choice such a project opens on WebGL.
  */
 /*
  * The backend owned by the CURRENT renderer session.
@@ -490,16 +510,19 @@ let activeRendererGeneration = 0;
  */
 let requiredRenderer = null;
 let sessionRequired = false;
+// The mounted WebGPU session was picked by the automatic choice, so a failed start falls back to WebGL (fallBackFromWebGpu).
+let sessionAutomatic = false;
 
 /** 'webgpu' while the open project needs it, null to give the choice back. Set before the Player session is (re)built. */
 export function requireVideoRenderer(value) {
   requiredRenderer = value === 'webgpu' ? 'webgpu' : null;
 }
 
-/** Activate a backend only after the previous Player session has been disposed. */
-export function activateVideoRenderer(value) {
+/** Activate a backend only after the previous Player session has been disposed. `automatic`: see isAutomaticVideoRenderer. */
+export function activateVideoRenderer(value, { automatic = false } = {}) {
   activeRenderer = value === 'webgpu' ? 'webgpu' : 'webgl';
   sessionRequired = requiredRenderer === activeRenderer;
+  sessionAutomatic = automatic && activeRenderer === 'webgpu';
   activeRendererGeneration += 1;
   // Any adapter retained by the previous renderer session is stale by design.
   preflight = null;
@@ -527,11 +550,39 @@ function rendererFromQuery() {
   return null;
 }
 
-/** Resolve the app preference plus the explicit URL override used by probes. */
-export function resolveVideoRenderer(value) {
+/**
+ * Resolve the app preference plus the explicit URL override used by probes. `projectEngine` is the open project's need under the
+ * automatic choice (videoRendererPreference.engineForPreference).
+ */
+export function resolveVideoRenderer(value, projectEngine = null) {
   const override = requiredRenderer || rendererFromQuery();
   if (override) return override;
-  return value === 'webgpu' ? 'webgpu' : 'webgl';
+  return engineForPreference(value, projectEngine);
+}
+
+/** Is the engine for this preference the automatic choice's: no explicit pick, and no address or project requirement over it? */
+export function isAutomaticVideoRenderer(value) {
+  return !requiredRenderer && !rendererFromQuery() && normalizeVideoRenderer(value) === 'auto';
+}
+
+/** Keep the mounted session's fallback in step with the preference, when a change of preference keeps the same engine. */
+export function setVideoRendererAutomatic(automatic) {
+  sessionAutomatic = !!automatic && activeRenderer === 'webgpu';
+}
+
+/**
+ * The WebGPU session could not start (`err` from loadWebGpuBackend or createVideoRenderer's `ready`). Notes this computer as
+ * having no WebGPU for the page's life and returns true when the automatic choice picked WebGPU: the session hook then builds a
+ * new session on WebGL (useVideoRendererSession) and the caller shows no error. An explicit WebGPU pick returns false and the
+ * error stays in front of the user; a start abandoned for another session says nothing about the computer.
+ */
+export function fallBackFromWebGpu(err) {
+  if (activeRenderer !== 'webgpu' || err?.sessionChanged) return false;
+  const reason = String(err?.detail || err?.message || err || 'WebGPU did not start');
+  noteWebGpuUnavailable(reason);
+  if (!sessionAutomatic) return false;
+  console.warn(`[ve] WebGPU did not start (${reason}); the automatic engine continues on WebGL`);
+  return true;
 }
 
 export function selectedBackend() {
@@ -544,36 +595,6 @@ export function selectedBackend() {
   const override = rendererFromQuery();
   if (override) return override;
   if (activeRenderer === 'webgpu') return 'webgpu';
-  /*
-   * BACK TO WEBGL — THE CUTOVER WAS PREMATURE, AND THIS IS THE RECORD OF WHY.
-   *
-   * The default was flipped to 'webgpu' on the strength of a green verification
-   * gate. The gate was green and the editor was still broken, because the gate
-   * exercised roughly a dozen features and the editor has dozens. Real use found
-   * in minutes what it could not:
-   *
-   *   * A SYSTEMIC Y-FLIP across effects that sample a render target — neon
-   *     glow, aura blur, layer mask, gradient sweep, Louver Flip, Circular Wipe.
-   *     Two instances of this were found and fixed one at a time (the adjustment
-   *     layer, then the layer mask) without recognising that both were the same
-   *     defect and that it therefore applied everywhere else too.
-   *   * Adjustment effects with NO TSL body at all — `fastCameraWiggle`,
-   *     `extract`, `lightRays` — which throw and take the whole editor down.
-   *   * A WGSL compile error: `smoothstep called with 'low' (1.0) not less than
-   *     'high'`. GLSL tolerates a reversed smoothstep; WGSL rejects it at
-   *     compile time, so the pipeline is invalid and nothing draws. (3D Carousel
-   *     panel edges used that pattern — fixed in 10.0.36.)
-   *   * 3D models wrong near the camera.
-   *
-   * WebGPU remains fully reachable through the global App Settings control or
-   * `?veRenderer=webgpu`, so the work continues against it. What changes is that
-   * the DEFAULT no longer ships broken.
-   *
-   * The bar for flipping this again is coverage that matches the feature
-   * surface: every adjustment effect having a TSL body verified to RUN, every
-   * render-target consumer verified for orientation, and every transition
-   * package driven through the app. Not a green gate — a green gate that is
-   * known to be measuring the whole product.
-   */
+  // No WebGPU session is mounted. The default engine is chosen by resolveVideoRenderer, never here.
   return 'webgl';
 }

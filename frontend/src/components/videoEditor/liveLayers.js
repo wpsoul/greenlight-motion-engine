@@ -8,7 +8,7 @@
 // a paused or still source never uploads again and never restarts Final's samples. The canvas is the source's own size (a page's, a
 // video's), never upscaled: a 1290x540 video on an ultrawide screen was drawn into a 4884x2048 canvas and uploaded at that size.
 import * as THREE from 'three';
-import { drawMediaToCanvas } from '../mockupGenerator/screenTexture';
+import { drawMediaToCanvas } from '../mockupGenerator/screenCanvas';
 import { htmlLiveCanvas, htmlLiveExportCanvas } from './htmlLive';
 import { requestVideoFrame, isSupportedMotionVideo, getMotionVideoSource, videoLaneFrameStamp, trackMotionMediaWork } from './motionTemplates/motionVideo';
 import { resolveActiveIndex } from './engine/compositeHelpers';
@@ -77,10 +77,10 @@ function sourceAt(spec, time) {
     const { item, clip, layout } = hit;
     // The layer's own picture at the playhead; before it starts or after it ends, its first or last frame.
     const local = Math.max(0, Math.min(layout.duration, time - layout.startTime));
-    const t = calculateVideoTime(item, local);
+    const t = calculateVideoTime(item, local, clip);
     const engine = frame?.engine;
     const step = engine?.isPlaying && engine.playbackStep > 0
-      ? calculateVideoTime(item, Math.min(layout.duration, local + engine.playbackStep)) : null;
+      ? calculateVideoTime(item, Math.min(layout.duration, local + engine.playbackStep), clip) : null;
     if (clip.htmlSource) return { kind: 'html', clip, item, time: t, step, bake: clip.url || null };
     if (clip.mediaType === 'video' && clip.url) return { kind: 'video', url: clip.url, time: t };
     if (clip.mediaType === 'image' && clip.url) return { kind: 'image', url: clip.url };

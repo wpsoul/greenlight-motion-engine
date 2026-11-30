@@ -8,6 +8,7 @@
  * mockupChassis, mockupDensity, adaptiveRaster, rasterSupersample.
  */
 import * as THREE from 'three';
+import { THREE_CORE } from '../threeCoreNamespace.js';
 import { gridKfOverrides, gridLayoutMixPoses, normalizeGridConfig } from '../gridLayout';
 import { getItemKeyframeValues, integratePathRate, itemHasKeyframes } from '../gsapTransitions';
 import { PARENTING_FULL_COPY, applyParenting, localPrs, resolveItemPrs, worldDeltaToLocal } from '../keyframeParenting';
@@ -376,7 +377,7 @@ export function renderLayerMockupFrame(engine, srcTarget, outTarget, params, lay
   if (!pass || !pass.material?.uniforms?.uSeated) {
     try { pass?.geometry?.dispose(); } catch { /* no-op */ }
     try { pass?.material?.dispose(); } catch { /* no-op */ }
-    pass = createMockupFramePass(THREE);
+    pass = createMockupFramePass(THREE_CORE);
     const nodeMat = makeMaterial.mockupFrame();
     if (nodeMat) {
       pass.material = nodeMat;

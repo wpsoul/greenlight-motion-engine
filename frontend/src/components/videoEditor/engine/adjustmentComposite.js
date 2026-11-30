@@ -24,6 +24,7 @@ import { cameraForChannel } from './camera';
 import { _dofView, _dofWorld, getChannelsBottomToTop, isUprightIsolatePlate, orderChannelsForComposite, resumeChannelBlend, suspendChannelBlend } from './compositeHelpers';
 import { applyAdjustmentMask as applyAdjustmentMaskInEngine, applyShaderBlend as applyShaderBlendInEngine, ensurePictureRefPlate as ensurePictureRefPlateInEngine } from './compositeOps';
 import { resolveLayerDepthSource } from './depthSource';
+import { applyBehindGate as applyBehindGateInEngine } from './behindDepthPass';
 import { hasDepthSource, resolveDepthMapParams } from '../depthMapEffect';
 import { setFxBoxUniforms } from '../homography';
 import { runEffectChain as runEffectChainInEngine, runLayerOverlayEffects as runLayerOverlayEffectsInEngine } from './effectChain';
@@ -236,6 +237,8 @@ export function renderAdjustmentComposite(engine, env, adjustments) {
     // (enginebugs3) under a Scene only camera-locked footage and pictures (and what is stacked under them) are the background plate;
     // every other kind stacked above them draws over it (compositeSortDepth.js lockedLeadChannels)
     (ch) => isPlateChannel(ch, env.clipsMap.get(engine.layerItems.get(ch.id)?.clipId), (it) => env.clipsMap.get(it.clipId)),
+    // (enginefix) the stacks centred on the posed camera's eye (frameRender.js): the coplanar tie's tolerance follows
+    engine.stackEye || null,
   );
   // A model is real geometry, so a flat layer near it has to be cut by its SURFACE,
   // not by its silhouette. Depth mode turns the layer quads into depth-testing,
@@ -901,13 +904,24 @@ export function renderAdjustmentComposite(engine, env, adjustments) {
   // rig warp, glow, Repetile, motion blur. That chain is usually the whole point —
   // keying on the raw plate silently threw away the matte the user authored.
   // Effect-free sources take the original single-render path byte-for-byte.
+  //
+  // (behind) A BEHIND matte that cuts per pixel (behindDepthPass.js) and is behind several objects reads each object's matte
+  // alone: one isolate per object mask, the source's mask stack narrowed to it (layerMasks.js `only`), keyed
+  // `<channel>:<mask id>`. The union is drawn only for a consumer that still reads it.
+  const gateSplit = new Map();
+  const unionRead = new Set();
+  for (const m of engine.trackMatteLayers.values()) {
+    if (!m.sourceChannelId || m.worldMask) continue;
+    if (m.gate?.masks?.length > 1) gateSplit.set(m.sourceChannelId, m.gate.masks.map((g) => g.mid));
+    else unionRead.add(m.sourceChannelId);
+  }
   const matteIsolates = new Map();
-  for (const srcChannelId of engine.matteSourceChannels.keys()) {
+  const drawMatteSource = (srcChannelId, key) => {
     let target = null;
     const srcCs = engine.channelStates.get(srcChannelId);
     const srcChannel = channelById.get(srcChannelId);
     if (srcCs && srcChannel && srcCs.group.visible !== false) {
-      target = ensurePassTargetInEngine(engine, `trackMatte:${srcChannelId}`, read.width, read.height, false);
+      target = ensurePassTargetInEngine(engine, key, read.width, read.height, false);
       if (target) {
         const srcCam = cameraForCompositePlate(srcChannel, srcCs);
         const srcCoc = cocForChannel(srcChannel, srcCs, srcCam);
@@ -929,7 +943,22 @@ export function renderAdjustmentComposite(engine, env, adjustments) {
         }
       }
     }
-    matteIsolates.set(srcChannelId, target);
+    return target;
+  };
+  for (const srcChannelId of engine.matteSourceChannels.keys()) {
+    if (unionRead.has(srcChannelId) || !gateSplit.has(srcChannelId)) {
+      matteIsolates.set(srcChannelId, drawMatteSource(srcChannelId, `trackMatte:${srcChannelId}`));
+    }
+    const lm = gateSplit.has(srcChannelId) ? engine.layerMaskLayers.get(srcChannelId) : null;
+    if (!lm) continue;
+    for (const mid of gateSplit.get(srcChannelId)) {
+      engine.layerMaskLayers.set(srcChannelId, { ...lm, only: mid });
+      try {
+        matteIsolates.set(`${srcChannelId}:${mid}`, drawMatteSource(srcChannelId, `trackMatte:${srcChannelId}:${mid}`));
+      } finally {
+        engine.layerMaskLayers.set(srcChannelId, lm);
+      }
+    }
   }
   // (octane2) World mattes: the 3D Scene layer drawn as itself, through its own camera, with its picture swapped for the mask of the objects
   // the matte names (the world's third band, world3dLayer.js worldMaskTextures), so the mask lands exactly where the Scene draws them.
@@ -1162,7 +1191,9 @@ export function renderAdjustmentComposite(engine, env, adjustments) {
       // shown 50% transparent over the canvas — no blend with the original, no copy).
       const { item, entry } = adj;
       const duration = entry.endTime - entry.startTime;
-      const progress = duration > 0 ? Math.max(0, Math.min(1, (t - entry.startTime) / duration)) : 0;
+      // a lock keyed frame by frame to the footage moves with the frame on screen, as the camera does (camera.js plateShownTime)
+      const tAdj = item.captureFaceLock && Number.isFinite(engine.cameraPoseTime) ? engine.cameraPoseTime : t;
+      const progress = duration > 0 ? Math.max(0, Math.min(1, (tAdj - entry.startTime) / duration)) : 0;
       const kf = getItemKeyframeValues(item, progress);
 
       // Adjustment Mask: capture the UNGRADED composite first. After the
@@ -1352,7 +1383,15 @@ export function renderAdjustmentComposite(engine, env, adjustments) {
         // normalises a camera-axis isolate on exit) while the matte isolate is
         // camera-rendered — so this is the flipTexture variant, which keeps the
         // plate's layout for the overBlit below (createTrackMatteNodeMaterial).
-        if (activeMatte) {
+        // (behind) A BEHIND matte on a layer that carries its own depth cuts each object's matte only where the plate is farther
+        // than the object (behindDepthPass.js): the same place in the chain, the same plate layout out.
+        const gated = activeMatte?.gate ? applyBehindGateInEngine(engine, {
+          out, gate: activeMatte.gate, rt,
+          matteFor: (mid) => matteIsolates.get(activeMatte.gate.masks.length > 1 ? `${activeMatte.sourceChannelId}:${mid}` : activeMatte.sourceChannelId) || null,
+        }) : null;
+        if (gated) {
+          out = gated;
+        } else if (activeMatte) {
           const srcTarget = matteIsolates.get(activeMatte.worldMask ? `world:${activeMatte.worldMask}` : activeMatte.sourceChannelId) || null;
           const tmScene = engine.trackMatteScene;
           const tmMat = engine.trackMatteMaterial;

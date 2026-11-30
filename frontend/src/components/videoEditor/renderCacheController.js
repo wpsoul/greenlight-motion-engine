@@ -7,12 +7,15 @@
 
 import {
   RENDER_CACHE_SEGMENT_SEC,
+  segmentIndexAt,
   computeSegmentHashes,
+  worldSceneSegments,
   createCostMap,
   recordCostSample,
   hasSlowSegments,
   forceSlowSegments,
   clearCostMap,
+  dropCostSegments,
   planCacheJobs,
   cachedEntryAt,
   partitionEntries,
@@ -79,6 +82,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
     costMap: createCostMap(),
     inputs: null,           // { channels, clips, globalKey, width, height, fps }
     hashes: null,           // string[] for `inputs`, or null when dirty
+    scenes: null,           // Set of the segments a 3D Scene covers in `inputs`, or null when dirty
     duration: 0,
     entries: [],
     storageKey: null,
@@ -106,25 +110,33 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
   // segment (the ruler line, the healer), an entry (playback), a running job. A
   // project that plays in real time never computes one.
   const needsHashes = () => hasSlowSegments(st.costMap) || st.entries.length > 0 || !!st.job;
-  // Smart (automatic) caching never renders a 3D Scene's segments in the background: that is path tracing on the
-  // user's GPU. Render now (drainQueue) and User mode still render them: the user asked.
-  const skipFor = () => (st.mode === 'smart' && !st.drainQueue ? st.sceneSegments || null : null);
+
+  // A 3D Scene's seconds are outside the video cache in every mode (owner, 2026-11-28): never measured as slow,
+  // never rendered (Smart, User or "Render cache now"), never played from a file. Its own caches (sim) stay.
+  const NO_SCENES = new Set();
+  function getScenes() {
+    if (!st.inputs) return NO_SCENES;
+    if (!st.scenes) {
+      st.scenes = worldSceneSegments(st.inputs.channels);
+      if (dropCostSegments(st.costMap, st.scenes)) notify();
+    }
+    return st.scenes;
+  }
 
   function getHashes() {
     if (!st.inputs) return null;
     if (!st.hashes) {
       st.hashRuns += 1;
-      const { hashes, duration, sceneSegments } = computeSegmentHashes({
+      const { hashes, duration } = computeSegmentHashes({
         channels: st.inputs.channels,
         clips: st.inputs.clips,
         globalKey: st.inputs.globalKey,
       });
       st.hashes = hashes;
       st.duration = duration;
-      st.sceneSegments = sceneSegments;
       // Entries with no segment left valid are dead weight (their file stays in
       // the stash until the server's 7-day prune).
-      const { live, dead } = partitionEntries(st.entries, hashes);
+      const { live, dead } = partitionEntries(st.entries, hashes, getScenes());
       if (dead.length) {
         st.entries = live;
         saveRenderCacheEntries(storage, st.storageKey, st.entries);
@@ -134,6 +146,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
   }
 
   function buildSnapshot() {
+    const skip = active() ? getScenes() : NO_SCENES;
     const hashes = active() && needsHashes() ? getHashes() : null;
     const pending = st.job ? new Set(st.job.segments) : null;
     const runs = hashes ? renderCacheRuns({
@@ -142,6 +155,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
       entries: st.entries,
       pending,
       duration: st.duration,
+      skip,
     }) : [];
     const parts = hashes ? renderCacheParts({
       costMap: st.costMap,
@@ -150,6 +164,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
       pending,
       progress: st.job?.progress || 0,
       duration: st.duration,
+      skip,
     }) : [];
     const measured = parts.filter((p) => p.state !== 'cached' && Number.isFinite(p.fps)).map((p) => p.fps);
     // The wait before Smart renders by itself (the status clock): the idle timer,
@@ -163,7 +178,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
         entries: st.entries,
         playhead: st.deps.getPlayhead?.() || 0,
         duration: st.duration,
-        skip: skipFor(),
+        skip,
         maxJobSec: RENDER_CACHE_JOB_SEC,
       });
       if (plan.length) {
@@ -275,7 +290,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
       entries: st.entries,
       playhead: st.deps.getPlayhead?.() || 0,
       duration: st.duration,
-      skip: skipFor(),
+      skip: getScenes(),
       maxJobSec: RENDER_CACHE_JOB_SEC,
     });
     if (!plan.length) {
@@ -403,6 +418,9 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
         && prev.globalKey === inputs.globalKey && prev.fps === inputs.fps) return;
       st.inputs = inputs;
       st.hashes = null;
+      st.scenes = null;
+      // A Scene moved over measured seconds: forget them before the idle timer reads the cost map.
+      if (st.costMap.segs.size) getScenes();
       if (prev) {
         st.failures = 0; // an edit is a fresh chance for a failing range
         noteActivity();
@@ -447,6 +465,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
     recordSample(sample) {
       if (!active()) return;
       if (sample?.targetMs > 0) st.targetFps = 1000 / sample.targetMs;
+      if (sample && getScenes().has(segmentIndexAt(sample.t, RENDER_CACHE_SEGMENT_SEC))) return;
       if (recordCostSample(st.costMap, sample, RENDER_CACHE_SEGMENT_SEC, !!st.job || !!st.windDown)) {
         notify();
         armIdle(); // a segment just turned slow (or back) — the healer may have work
@@ -456,7 +475,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
     entryAt(t) {
       if (!active() || !st.entries.length) return null;
       const hashes = getHashes();
-      return hashes ? cachedEntryAt(st.entries, hashes, t) : null;
+      return hashes ? cachedEntryAt(st.entries, hashes, t, RENDER_CACHE_SEGMENT_SEC, getScenes()) : null;
     },
     dropEntry(url) {
       const next = st.entries.filter((e) => e.url !== url);
@@ -527,6 +546,7 @@ export function createRenderCacheController({ storage = safeStorage(), now = () 
         playing: st.playing,
         duration: st.duration,
         segments: st.hashes?.length ?? null,
+        scenes: [...getScenes()],
         slow: [...st.costMap.segs.entries()].filter(([, s]) => s.verdict === 'slow').map(([i]) => i),
         verdicts: Object.fromEntries([...st.costMap.segs.entries()].map(([i, s]) => [i, `${s.verdict}:${s.gaps.length}:${s.gaps.length ? (1000 / (s.gaps.reduce((a, b) => a + b, 0) / s.gaps.length)).toFixed(1) : '-'}fps`])),
         entries: st.entries.map((e) => ({ url: e.url, t0: e.t0, t1: e.t1, w: e.w, h: e.h, fps: e.fps, segs: Object.keys(e.segHashes).length })),

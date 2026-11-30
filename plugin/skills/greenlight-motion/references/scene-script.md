@@ -26,31 +26,6 @@ only for mistakes.
 What a script can't say (a custom GLSL shader on a shape or the background, words dipping under a surface with a track
 matte, masks, particles, 3D) goes on from `project.json`: SKILL.md, "Beyond the script".
 
-```json
-{
-  "title": "Bean There — opening day",
-  "format": "16:9",
-  "style": { "background": "linear-gradient(160deg, #2b1a12, #0e0806)", "colors": { "text": "#f6efe7", "accent": "#d9a066", "muted": "#b8a594" } },
-  "scenes": [
-    { "name": "Hook", "duration": 2.6, "camera": "push-in",
-      "elements": [
-        { "type": "text", "text": "Bean There", "role": "headline", "textAnimation": "glide-text" },
-        { "type": "line", "at": [-180, 92], "to": [180, 92], "start": 0.7 },
-        { "type": "text", "text": "Coffee worth the detour", "role": "subhead", "at": [0, 150], "start": 0.9, "enter": "glide-soft-entry", "direction": "up" } ] },
-    { "name": "Offer", "duration": 2.4, "transition": "Camera Whip", "camera": "drift-left",
-      "elements": [
-        { "type": "pill", "w": 560, "h": 116, "color": "accent", "start": 0.15 },
-        { "type": "text", "text": "Opening day: 2 for 1", "role": "body", "color": "#1b120d", "start": 0.3, "enter": "pop-overshoot" } ] },
-    { "name": "Close", "duration": 2.4, "transition": "Gradient Glow Stack", "background": { "shader": "silk", "look": "sunset" },
-      "camera": { "move": "cm-quiet-push", "dof": { "focus": "street", "aperture": 50 } },
-      "elements": [
-        { "type": "circle", "w": 420, "color": "#fff3e0", "opacity": 0.3, "at": [330, -60], "z": -700 },
-        { "id": "street", "type": "text", "text": "12 Elm Street", "role": "headline", "textAnimation": "word-swing" },
-        { "type": "text", "text": "OPEN 7 – 7", "role": "label", "at": [0, 130], "start": 0.8, "letterSpacing": 6 } ] }
-  ]
-}
-```
-
 - **format** 16:9 · 9:16 · 1:1 · 4:5 (16:9 = 1920×1080, 9:16 = 1080×1920, 1:1 = 1080×1080, 4:5 = 1080×1350). Sizes and positions are in those pixels.
 - **style**: `background`, `colors` { text, accent, muted }, `font`: a Google Fonts family (the page loads it from Google Fonts while online) or any font whose file you put in assets/ named after it (`Manrope.ttf`, .otf, .woff, .woff2: used offline).
 - **at**: `center` `top` `bottom` `left` `right` `top-left` … or `[x, y]` px from the centre (+y is down). Keep text inside the middle 80 %.
@@ -130,6 +105,9 @@ stands in the Scene's world, lit by it, path traced in Final, its screen artwork
 another model, only when the brief asks. A `model3d` layer or a camera layer on a flat comp with no `world` is not how 3D is done. No files of your own in the
 Scene's `world` here (big scenes with meshes and textures belong in GreenLight Dash).
 `scenes` become optional: 2D titles over the world, see-through unless a scene sets its own `background`.
+
+The example below is for the structure and the syntax only, not a guide for the 3D: what the scene shows (its objects,
+materials, light and camera) comes from the brief and the video skill.
 
 ```json
 { "format": "16:9", "title": "Éclat", "world": {
@@ -231,7 +209,7 @@ the first version and check every version against it.
 
 **Overlay effects** (`effects`): `glow`, ★ `bloom`, `auraBlur`, `gradientBeam`, ★ `gradientSweep`, `gradientGlow`, `fractalNoise`, ★ `rgbSplit`, `glitch`, `scanlines`, `flashBlink`, `vhs`, `fisheye`, `opticsCompensation`, `vignette`, ★ `echo`, `timeshift`, `radialBlur`, ★ `radialFastBlur`, `sharpen`, `mirror`, `waveWarp`, `warpStyles`, `shockwave`, `waveLines`, `waveRipple`, `fill`, `shapeRulers`, `copyColor`, `curves`, `turbulentDisplace`, `alphaChoker`, `gooey`, `extract`, ★ `colorama`, `posterize`, ★ `halftone`, ★ `fastCameraWiggle`, ★ `lightRays`, `lightSweep`, `longShadow`, `outlineBands`, `kaleidoscope`, `crtMatrix`, `pixelate`, `vectorFieldWarp`, `pixelStretch`, `neonGlow`, `edgeDetect`, `doubleExposure`, ★ `filmStock`, `fastBlur`, `gridLines`, `strip`, `ascii`, `objectDither`, `objectIsolines`, `objectWindow`, `objectSlitScan`, `objectCurtain`, `objectGrid`, `objectContour`, `objectNodes`, `objectLinks`, `objectFacets`, `objectMeasure`
 
-**Layer effects** (`effects`): `mockupFrame`, ★ `runningGlow`, `depthMap`, `depth3d`, `depthScan`, `depthKey`, `fresnelRim`, ★ `motionBlur`, `posterizeTime`, ★ `motionTrail`, `autoFill`, ★ `repetile`, `regionDistort`, `bend`, `cornerPin`, `meshWarp`, `bezierWarp`, `rig`, ★ `droste`, `pryzm`, ★ `glass`, `chromaKey`, `layerMask`
+**Layer effects** (`effects`): `mockupFrame`, ★ `runningGlow`, `depthMap`, `depth3d`, `depthScan`, `depthKey`, `fresnelRim`, `depthRelight`, ★ `motionBlur`, `posterizeTime`, ★ `motionTrail`, `autoFill`, ★ `repetile`, `regionDistort`, `bend`, `cornerPin`, `meshWarp`, `bezierWarp`, `rig`, ★ `droste`, `pryzm`, ★ `glass`, `chromaKey`, `layerMask`
 
 Effect params: references/video-effects.md.
 

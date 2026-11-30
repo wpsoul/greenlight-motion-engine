@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { materials as makeMaterial } from './materialFactory';
-import { cameraProxyFromPose } from './projectCamera';
+import { cameraProxyFromPose, resolveCameraPose } from './projectCamera';
 import { cameraLayerShot } from './cameraLayerShot';
 import { travel } from '../../world3d/cameraPath.js';
 import { getCameraDofSettings } from './projectCamera';
@@ -24,6 +24,7 @@ import { resolveActiveIndex } from './engine/compositeHelpers';
 import { liveSceneSurfaces } from './liveLayers';
 import { envStrengthShadowed } from '../../world3d/schema/envStrength.js';
 import { rigUsesWorld } from './rig3d';
+import { createWorldHold, worldHoldAllows } from './renderPrime';
 import { isAutoFillEnabled, resolveAutoFillParams } from './autoFillLayer';
 import { isModelFxOverlay, isWorldModelFx, LEAVES_WORLD_FX_IDS, modelLeavesWorldAt, NOT_IN_WORLD_FX_IDS } from './model3dFxCatalog';
 import { flatLettersViewMatrix, glyphArrays, glyphIdOf, lettersOnParent, worldFlatLetters, worldParentOf, worldTextLayers, worldTextLetters } from './world3dText';
@@ -51,6 +52,7 @@ import { alignShutterLetters } from './shutterLetters.js';
 import { detectStripeCorruption, emptyKind, frameFaultOn, pixelSpread } from './frameGuard.js';
 import { readTargetPixels } from './readTargetPixels';
 import { subjectBounds } from '../../world3d/multiView.js';
+import { phoneMode } from './engine/phoneMode';
 
 // Where the world's files are (world3d.js, its eval / rigid / sim bundles and the denoiser weights): world3d/ next to the page in the
 // app. A host that loads the engine from somewhere else (the motion engine from a CDN, a chat frame whose page has no address of its
@@ -79,9 +81,13 @@ const WORLD_NEAR = 0.02, WORLD_FAR = 200;
 const RENDER_PAGE = typeof window !== 'undefined' && window.location?.pathname === '/video-render';
 
 const state = { load: null, loadShown: false, loadTimer: null, loadListeners: new Set(),
-  host: null, loading: null, failed: null,
+  host: null, loading: null, failed: null, releaseToken: 0,
   key: null, building: false, ready: false,
   builds: 0, // world loads and scene builds started, counting up (worldBuildsStarted)
+  // (warmfix) the scene builds started, the last 64: the Scene layer each was for, its time and whether a render or the preview asked
+  // (worldBuildsSince: a farm pod's warm-up says what it built)
+  buildLog: [],
+  warmupHold: null, // (warmfix) a render's warm-up's hold on one Scene layer (holdWorldForWarmup)
   // builtKey is the scene the world holds, builtItems the model layers in it (builtNodes: each one's objects there); generation counts
   // project switches (worldProjectChanged),
   // taken when a build starts
@@ -106,7 +112,147 @@ const state = { load: null, loadShown: false, loadTimer: null, loadListeners: ne
   // (audio clocks) the timeline's items with sound, listed for the timeline they were read from (prepareWorldFrame placeClocks), and the model
   // module the world's built scene was handed to
   audioItems: null, sceneSourceFor: null,
+  // Draft preview mode: null = default ('flat' on mobile / phoneMode, 'standard' on desktop); 'standard' | 'flat' | 'clay'.
+  // Never affects Final 3D or exports/stills (effectiveDraftMode always forces 'standard' there).
+  draftMode: null, draftModeListeners: new Set(),
+  finalListeners: new Set(),
+  // Persistent gas/smoke simulation cache state (status pushed by WorldRenderer.onSimCacheStatus).
+  simCache: null, simCacheListeners: new Set(), simCacheAutoStarted: new Set(), simCacheDisabled: false,
+  // (finalsim) the sims' caches the user stopped by hand (their keys): Final waits on, and starts none of them again by itself
+  simCacheStopped: new Set(),
+  // (finalsim) how often Final's wait started a cache by itself (by key): a bake that keeps ending early is not started for ever
+  simWaitTries: new Map(),
 };
+
+export const WORLD_DRAFT_MODES = Object.freeze(['standard', 'flat', 'clay']);
+export const defaultWorldDraftMode = () => (phoneMode() ? 'flat' : 'standard');
+export const getWorldDraftMode = () => state.draftMode || defaultWorldDraftMode();
+export function watchWorldDraftMode(fn) {
+  state.draftModeListeners.add(fn);
+  fn(getWorldDraftMode());
+  return () => state.draftModeListeners.delete(fn);
+}
+function notifyWorldFinal() {
+  const v = !!state.final;
+  for (const f of state.finalListeners) f(v);
+}
+export const getWorldFinal = () => !!state.final;
+export function watchWorldFinal(fn) {
+  state.finalListeners.add(fn);
+  fn(!!state.final);
+  return () => state.finalListeners.delete(fn);
+}
+/** True when timeline time `t` falls inside a 3D gas/smoke simulation managed by its own 3D Sim Cache. */
+export function isTimeInWorldSimCache(t) {
+  const sc = state.simCache;
+  if (!sc?.supported || !(sc.clipDuration > 0)) return false;
+  const t0 = sc.clipStart || 0;
+  return t >= t0 - 1e-4 && t <= t0 + sc.clipDuration + 1e-4;
+}
+export function setWorldDraftMode(engine, mode) {
+  const next = mode === 'standard' || mode === 'flat' || mode === 'clay' ? mode : null;
+  const prev = getWorldDraftMode();
+  state.draftMode = next;
+  const now = getWorldDraftMode();
+  if (now === prev) return;
+  for (const f of state.draftModeListeners) f(now);
+  state.poseKey = null;
+  state.touched = 0;
+  if (engine && !engine.isPlaying && !engine.exporting) engine.renderFrame?.();
+}
+function effectiveDraftMode(engine) {
+  if (state.final || state.filming || renderingNow(engine) || RENDER_PAGE) return 'standard';
+  return getWorldDraftMode();
+}
+/** (simcache2) A sim's clip is in the Scene's own time (the timeline's less the Scene clip's start, rig3d.js sceneTimeAt). The render
+ *  cache, the ruler and the cache row all ask in timeline time: with a Scene that starts at 4 s, the span they skipped and drew was 4 s
+ *  early. `clipStart` is on the timeline from here on; `sceneStart` is what was added. */
+export function simCacheOnTimeline(status, entries, time) {
+  if (!status) return null;
+  const sceneStart = Number(resolveRigAt(entries, time)?.startTime) || 0;
+  return { ...status, clipStart: (Number(status.clipStart) || 0) + sceneStart, sceneStart };
+}
+/**
+ * (finalsim) Final waits for the sims' cache. The owner (2026-11-27): turned on with nothing cached, Final swapped the exact sim in and
+ * stepped it from its start for the trace while the cache's bake stepped a second one ("trying to solve in both"), and the preview
+ * froze. Now: while a sim that can be cached is not cached whole, Final traces nothing, the world neither steps nor shows that sim
+ * (WorldRenderer.setSimCacheHold), its bake runs alone with a progress bar, and Final starts when the cache is complete.
+ * Returns the cache's status while Final must wait, else null: not for a render or a filmed frame (they step the exact sim), not with
+ * caching turned off in the cache's menu, not after a cache error (Final then steps the sim itself, as before).
+ */
+export function finalSimWait(sc, { final = false, filming = false, exporting = false, renderPage = false, disabled = false } = {}) {
+  if (!final || filming || exporting || renderPage || disabled) return null;
+  if (!sc?.supported || sc.complete || sc.error) return null;
+  return sc;
+}
+/** (finalsim) The notice's line while Final waits: the bake's count, or that it was stopped by hand. */
+export const simWaitLoad = (sc, stopped) => ({ stage: 'simcache', done: sc.cachedCount || 0, total: sc.totalFrames || 0, paused: !sc.baking && !sc.loading && !!stopped });
+/** (finalsim) How often Final's wait starts one cache by itself before it leaves the start to the user (the notice's Resume). */
+export const SIM_WAIT_TRIES = 3;
+const sameLoad = (a, b) => !!a && !!b && a.stage === b.stage && a.done === b.done && a.total === b.total && !!a.paused === !!b.paused;
+const simWaitStopped = (key) => state.simCacheStopped.has(key) || (state.simWaitTries.get(key) || 0) >= SIM_WAIT_TRIES;
+function notifySimCache(next) {
+  state.simCache = simCacheOnTimeline(next, state.engine?.rigEntries, state.engine?.currentTime);
+  for (const f of state.simCacheListeners) f(state.simCache);
+  // (finalsim) while Final waits for it: the bar follows the bake, and a frame is asked for when the wait may be over
+  if (state.load?.stage === 'simcache') {
+    const sc = state.simCache;
+    const waiting = sc && sc.supported && !sc.complete && !sc.error;
+    if (waiting) { const line = simWaitLoad(sc, simWaitStopped(sc.key)); if (!sameLoad(line, state.load)) reportLoad(line, true); }
+    // over (complete, or failed), or a bake to start (its manifest read, nothing cached, nobody baking): the frame's pass decides
+    if (!waiting || (!sc.baking && !sc.loading && !simWaitStopped(sc.key))) { state.poseKey = null; const e = state.engine; if (e && !e.isPlaying && !e.exporting) e.renderFrame?.(); }
+  }
+}
+export const getWorldSimCacheStatus = () => state.simCache;
+export function watchWorldSimCache(fn) {
+  state.simCacheListeners.add(fn);
+  fn(state.simCache);
+  return () => state.simCacheListeners.delete(fn);
+}
+export function startWorldSimCache(engine = state.engine) {
+  const world = state.host?.world;
+  if (!world?.startSimCache) return Promise.resolve(null);
+  // (finalsim) started by hand (or by Final's wait): no longer one the user stopped
+  const key = world.getSimCacheStatus?.()?.key;
+  if (key) state.simCacheStopped.delete(key);
+  return world.startSimCache({
+    onProgress: (s) => notifySimCache(s),
+    onFrame: () => {
+      state.poseKey = null;
+      const en = engine || state.engine;
+      if (en && !en.isPlaying && !en.exporting) en.renderFrame?.();
+    },
+  });
+}
+export function cancelWorldSimCache() {
+  // (finalsim) stopped by hand: Final's wait does not start it again by itself (the notice offers Resume)
+  const key = state.host?.world?.getSimCacheStatus?.()?.key;
+  if (key) state.simCacheStopped.add(key);
+  state.host?.world?.cancelSimCache?.();
+  const sc = state.simCache;
+  if (state.load?.stage === 'simcache' && sc) reportLoad(simWaitLoad({ ...sc, baking: false }, true), true);
+}
+/** (finalsim) The notice's Resume: the user's own start, counted afresh. */
+export function resumeWorldSimCache(engine = state.engine) {
+  const key = state.host?.world?.getSimCacheStatus?.()?.key;
+  if (key) state.simWaitTries.delete(key);
+  return startWorldSimCache(engine);
+}
+export function setWorldSimCacheDisabled(disabled) {
+  state.simCacheDisabled = !!disabled;
+  if (state.simCacheDisabled) cancelWorldSimCache();
+}
+export async function clearWorldSimCache(engine = state.engine) {
+  const world = state.host?.world;
+  if (!world?.clearSimCache) return;
+  const cur = world.getSimCacheStatus?.();
+  if (cur?.key) state.simCacheAutoStarted.add(cur.key); // don't auto-restart immediately after explicit clear
+  await world.clearSimCache();
+  notifySimCache(world.getSimCacheStatus?.() ?? null);
+  state.poseKey = null;
+  const en = engine || state.engine;
+  if (en && !en.isPlaying && !en.exporting) en.renderFrame?.();
+}
 // (multiview) a Scene filmed in Final: not while diagnostic views are drawn in Draft (setWorldDiagnosticView), which needs no rebuild
 const filmsFinal = (rig) => rig?.render?.mode === 'final' && !state.diagnosticDraft
   && rig?.prerenderLook !== 'clay' && rig?.prerenderLook !== 'blocking';
@@ -371,6 +517,19 @@ export function watchWorldLoad(listener) {
   return () => state.loadListeners.delete(listener);
 }
 
+// WebGPU submits a frame before the GPU has finished executing it. Keep the
+// initial loading notice through that work so a cold pipeline cannot stall Play.
+function waitForFirstPreviewFrame(host) {
+  if (state.load?.stage === 'presenting') return;
+  const generation = state.generation, build = state.builds;
+  reportLoad({ stage: 'presenting' });
+  const notice = state.load;
+  const finished = () => {
+    if (state.host === host && generation === state.generation && build === state.builds && state.load === notice) reportLoad(null);
+  };
+  host.world.renderer.backend.device.queue.onSubmittedWorkDone().then(finished, finished);
+}
+
 /** Why the Scene's last build failed, as it changes. Returns the unsubscribe. */
 export function watchWorldError(listener) {
   state.listeners.add(listener);
@@ -426,6 +585,7 @@ export function watchWorldBlock(listener) {
 
 function requestHost(engine, W, H) {
   if (state.loading) return state.loading;
+  const token = state.releaseToken;
   state.builds += 1;
   reportLoad({ stage: 'starting' });
   const repaint = () => { if (!engine.exporting && !engine.isPlaying) engine.renderFrame?.(); };
@@ -434,6 +594,7 @@ function requestHost(engine, W, H) {
   state.loading = (gpu ? (where ? where.then(() => import(/* @vite-ignore */ hostUrl())) : import(/* @vite-ignore */ hostUrl())) : Promise.reject(new Error('navigator.gpu is not present')))
     .then((m) => m.createWorldHost({ width: W, height: H, oidnWeights: weightsUrl(), oidnWeightsLarge: weightsUrl('large'), nativeOidnUrl: '/api/world3d/oidn', guestUrl: worldFileUrl('world3d-eval.js'), rigidUrl: worldFileUrl('world3d-rigid.js'), simUrl: worldFileUrl('world3d-sim.js'), texGraphUrl: worldFileUrl('world3d-texgraph.js') }))
     .then((host) => {
+      if (token !== state.releaseToken) { host.dispose?.(); return; }
       state.host = host;
       // (robust) the preview's world lost its GPU device: loaded again on a new one (recoverLostPreview)
       host.world.onDeviceLost = () => recoverLostPreview(host);
@@ -442,6 +603,7 @@ function requestHost(engine, W, H) {
       repaint();
     })
     .catch(async (e) => {
+      if (token !== state.releaseToken) return;
       reportLoad(null);
       // No WebGPU on this computer says so where the Scene would draw (watchWorldBlock); any other failure keeps the Rig's own passes.
       if (!(await probeWebGpu()).ok) { repaint(); return; }
@@ -584,6 +746,7 @@ function commitLoadingPreview(engine, generation, meta) {
     m.uniforms.uBlack.value = 0;
     m.uniforms.uGrain.value = 0;
     m.uniforms.uSharpen.value = 0;
+    m.uniforms.uDetails.value = 0;
     m.uniforms.uBlackTint.value.set(1, 1, 1);
     m.uniforms.uTexel.value.set(1 / Math.max(1, meta.width), 1 / Math.max(1, bands * meta.height));
   }
@@ -694,23 +857,29 @@ export function worldLoadingPreview(engine, rig) {
   return null;
 }
 
-async function buildScene(engine, scene, parts, backdrop, { generation = state.generation, time = 0, rig = null, excludeIds = null } = {}) {
+async function buildScene(engine, scene, parts, backdrop, { generation = state.generation, time = 0, rig = null, excludeIds = null, draftMode = 'standard' } = {}) {
   const { host } = state;
+  const token = state.releaseToken;
+  if (!host || state.releasing) return;
   if (!state.load) reportLoad({ stage: 'objects' });
   // Placement arrives with each frame's pose, so the arrays themselves stand at the origin.
   const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   if (backdrop) host.setBaked('backdrop', { ...backdrop, matrix: IDENTITY });
   for (const { id, part } of parts) host.setBaked(id, { ...part, matrix: IDENTITY });
-  const wantsPreview = !renderingNow(engine) && state.plateGeneration !== generation;
+  const lightDraft = draftMode === 'flat' || draftMode === 'clay';
+  const wantsPreview = !lightDraft && !renderingNow(engine) && state.plateGeneration !== generation;
   const previewPose = wantsPreview ? initialPreviewPose(engine, time, rig, backdrop, excludeIds) : null;
-  const hdriPromise = scene.env.hdri && !scene.env.sky ? host.loadHdri(scene.env.hdri) : Promise.resolve();
+  const hdriPromise = !lightDraft && scene.env.hdri && !scene.env.sky ? host.loadHdri(scene.env.hdri) : Promise.resolve();
   let clayStarted = false;
   const bgPreview = wantsPreview ? hdriPromise.then(async () => {
-    if (clayStarted || generation !== state.generation || state.plateGeneration === generation || state.releasing) return;
+    if (clayStarted || token !== state.releaseToken || generation !== state.generation || state.plateGeneration === generation || state.releasing) return;
     const meta = await host.renderPreviewBackground?.(scene, previewPose);
-    if (!clayStarted && meta) commitLoadingPreview(engine, generation, meta);
+    if (!clayStarted && token === state.releaseToken && !state.releasing && meta) commitLoadingPreview(engine, generation, meta);
   }).catch(() => {}) : Promise.resolve();
-  await Promise.all([
+  let abortBuild;
+  const aborted = new Promise((resolve) => { abortBuild = resolve; });
+  state.abortBuild = abortBuild;
+  const loadAssets = Promise.all([
     ...(scene.objects || []).filter((o) => o.model).map((o) => host.loadModel(o.model)),
     ...[...new Set((scene.objects || []).flatMap((o) => [o.splat, ...(Array.isArray(o.graph) ? o.graph.filter((n) => n?.op === 'splat' && typeof n.source === 'string').map((n) => n.source) : [])]).filter(Boolean))].map((u) => host.loadSplat(u)),
     // (audio clocks) each song once, however many clocks read it
@@ -719,14 +888,28 @@ async function buildScene(engine, scene, parts, backdrop, { generation = state.g
     ...(scene.objects || []).filter((o) => o.mesh).map(async (o) => { host.setBaked(meshStoreKey(o), await loadMeshFile(o)); }),
     hdriPromise,
   ]);
+  loadAssets.catch(() => {});
+  await Promise.race([loadAssets, aborted]);
+  if (state.abortBuild === abortBuild) state.abortBuild = null;
   clayStarted = true;
+  if (token !== state.releaseToken || state.releasing) return;
   await bgPreview;
+  if (token !== state.releaseToken || state.releasing) return;
   host.world.onProgress = (stage, done, total) => reportLoad({ stage, done, total });
   // (mblur2) a render with motion blur: the sims' Draft draws are built taking the time drawn (reserveWorldMotion)
   if (state.shiftWanted) host.world.wantMotionShift?.();
-  state.sceneWarnings = (await host.setScene(scene, wantsPreview
-    ? { preview: previewPose, onPreview: (meta) => commitLoadingPreview(engine, generation, meta) }
-    : undefined)) || [];
+  // Allow lightweight preview physics for very heavy uncached gas sims in interactive Draft preview only (never Final/export/render-page).
+  host.world.setAllowLightSimProxy?.(!state.final && !state.filming && !renderingNow(engine) && !RENDER_PAGE);
+  // (hair lab, phase 2) a hair sim's mesh scalp asks the pose of a skinned Scene object at any time, from its build on (its own poser,
+  // made on its first call: only a groom on a skinned mesh calls it)
+  if (Array.isArray(scene?.objects) && scene.objects.some((o) => o?.skeleton && o?.pose) && Array.isArray(scene?.sims) && scene.sims.length) {
+    host.world.simPoseAt = (id, t) => (state.simPoser ||= createScenePoser()).pose(worldClocksScene(scene), t, (oid) => host.world.rigInfo(oid)).nodePoses[id] || null;
+  }
+  state.sceneWarnings = (await host.setScene(scene, {
+    ...(wantsPreview ? { preview: previewPose, onPreview: (meta) => commitLoadingPreview(engine, generation, meta) } : {}),
+    draftMode,
+  })) || [];
+  if (token !== state.releaseToken || state.releasing) return;
   // (mblur) a render with motion blur: the trace's kernels are built with the shutter's code from the first (reserveWorldMotion)
   if (state.motionWanted) host.world.reserveMotion?.();
   reportLoad({ stage: 'frame' });
@@ -735,10 +918,16 @@ async function buildScene(engine, scene, parts, backdrop, { generation = state.g
   // A new splat order lands a few frames after the camera stopped, and a long jump in time solves a little per frame, so a paused
   // frame has to be drawn again to show them.
   host.world.onRepaint = () => {
+    // (draftlight r4) not while the world stands at a grid time for Draft's light (lightGridSettle): the frame comes back after it
+    if (state.lightGridBusy) return;
     state.poseKey = null;
     const e = state.engine;
     if (e && !e.exporting && !e.isPlaying) e.renderFrame?.();
   };
+  host.world.onSimCacheStatus = (s) => {
+    notifySimCache(s);
+  };
+  notifySimCache(host.world.getSimCacheStatus?.() ?? null);
 }
 
 /** (octane2) The masks the project's world mattes ask the world for (a layer's `trackMatte` with `objects` or `materials`), from every item on
@@ -843,6 +1032,9 @@ export function prepareWorldFrame(engine, env, time) {
   }
   // (filmbugs) a render's frame with no Scene layer on the timeline: no world picture in it, none drawn or traced (worldSceneOn)
   if (renderingNow(engine) && !worldSceneOn(engine, time)) return false;
+  // (warmfix) a render's warm-up holds the world on the first Scene layer its prime captures draw (renderPrime.js worldHoldAllows): a
+  // capture at another layer's time draws no world and builds nothing; that layer is built at its cut by its own frame
+  if (state.warmupHold && !worldHoldAllows(state.warmupHold, resolveRigAt(rigEntriesOf(engine), time)?.itemId ?? null)) return false;
   // (filmbugs) a held frame (worldHold): the world's picture of the frame's own time, traced once with its shutter, stays as drawn while the
   // 2D layers over it are drawn at their sub-frames' times: nothing is posed, metered, drawn or traced
   if (state.hold) {
@@ -902,7 +1094,8 @@ export function prepareWorldFrame(engine, env, time) {
   if (restingScene) { delete restingScene.look; delete restingScene.exposure; placeClocks(restingScene); }
   // (physcam) the camera's picture-only fields (its device, auto-exposure, noise, compensation, distortion, ISO, shutter) are taken in place
   // (WorldRenderer.setCameraFilm below), never a rebuild
-  const key = JSON.stringify(withoutCameraFilm(restingScene || structure));
+  const draftMode = effectiveDraftMode(engine);
+  const key = JSON.stringify(withoutCameraFilm(restingScene || structure)) + (draftMode === 'standard' ? '' : `\n__draft:${draftMode}`);
   const film = structure.camera ? splitCameraFilm(structure.camera).film : null;
   const filmKey = JSON.stringify(film);
   const lookKey = JSON.stringify([look, exposure]);
@@ -914,6 +1107,7 @@ export function prepareWorldFrame(engine, env, time) {
   // (vfx34) the footage's softness and black level, for the compositor's plate (compositeNodes.js createWorldPlateNodeMaterial)
   state.plateLook = { soften: Math.min(3, Math.max(0, Number(look?.soften) || 0)), black: Math.min(0.15, Math.max(0, Number(look?.black) || 0)), grain: plateGrain,
     sharpen: Math.min(1, Math.max(0, Number(look?.sharpen) || 0)),
+    details: Math.min(1, Math.max(-1, Number(look?.details) || 0)),
     blackTint: Array.isArray(look?.blackTint) && look.blackTint.length === 3 ? look.blackTint.map((v) => Math.min(2, Math.max(0, Number(v) || 0))) : [1, 1, 1],
     seed: Math.floor((Number(time) || 0) * 60) % 4096 };
   // The values at the playhead, while a key moves them and once more after it stops, to put the resting ones back. Unkeyed, nothing.
@@ -927,6 +1121,8 @@ export function prepareWorldFrame(engine, env, time) {
   if (rebuild && !state.building) {
     state.building = true;
     state.builds += 1;
+    state.buildLog.push({ n: state.builds, item: state.sceneItem, at: Math.round(Number(time) * 1e4) / 1e4, by: engine.exporting ? 'render' : 'preview' });
+    if (state.buildLog.length > 64) state.buildLog.shift();
     state.key = key;
     state.lookKey = lookKey;
     state.filmKey = filmKey;
@@ -942,7 +1138,7 @@ export function prepareWorldFrame(engine, env, time) {
     // size and resized after: the night desk after the clover film came out 0.1 level off its fresh picture everywhere
     state.host.world.setSize(Math.max(1, Math.round(W)), Math.max(1, Math.round(H)));
     const excludeIds = new Set([...nodes.values()].flat());
-    buildScene(engine, scene, parts, backdrop, { generation, time, rig, excludeIds })
+    buildScene(engine, scene, parts, backdrop, { generation, time, rig, excludeIds, draftMode })
       .then(() => { state.ready = true; state.sceneError = null; state.builtKey = key; state.builtItems = items; state.builtNodes = nodes; state.builtGeneration = generation; })
       .catch((e) => {
         // The scene is wrong, not the renderer: say so on the Scene, keep the Rig's own passes, and try again on the next edit.
@@ -975,8 +1171,11 @@ export function prepareWorldFrame(engine, env, time) {
     state.filmKey = filmKey;
     state.host.world.setCameraFilm?.(film);
   }
-  // (physcam) the scene camera's auto-exposure at this time, from its meter's samples on the Scene's clock (meterExposure)
-  meterExposure(engine, env, time, rig);
+  // (physcam) the scene camera's auto-exposure at this time, from its meter's samples on the Scene's clock (meterExposure).
+  // Skipped in lightweight Flat / Clay draft modes (they use normalized exposure 1 and skip envVis / meter passes).
+  if (draftMode === 'standard') meterExposure(engine, env, time, rig);
+  // (draftlight r4) what a render's or a still's frame poses Draft's light from on its time grid (lightGridSettle)
+  state.lightNow = draftMode === 'standard' ? { env, time, rig } : null;
   // A model that has left the world (one of the six live) is still in the scene the world holds while it rebuilds without it: it goes
   // from that one at once, so its own pass never draws it beside the world's copy. Final waits for the rebuild (drawWorldFrame).
   const now = new Set([...models.filter((m) => m.url || m.splat).map((m) => m.id), ...parts.map((p) => p.itemId)]);
@@ -1132,6 +1331,86 @@ function meterMissing(m, s, spec) {
   const missing = [];
   for (let k = k0; k <= k1 + 1; k += 1) if (!m.samples.has(k) && !m.pending.has(k)) missing.push(k);
   return missing;
+}
+
+/** (draftlight r4) The time grid Draft's light is measured on for a render's frames and its stills: every LIGHT_GRID_STEP seconds of the
+ *  timeline from the Scene layer's start (4 frames at 30 fps; a still and a render of any rate share it). */
+const LIGHT_GRID_STEP = 4 / 30;
+
+/** (draftlight r4) A render's frame (or a still) of a Draft Scene whose light moves (its sky or lights keyed, in the Scene or by the Rig):
+ *  Draft's light is taken from two whole measures, at the grid times before and after the frame (WorldRenderer.lightGridMeasure), the world
+ *  posed at each as the frame there would be (the Camera layer's shot, the Scene's keys and clock, the model layers, the Rig's keyed
+ *  lights: as worldMotionBlur poses a shutter's times), then blended at the frame's share of the way (lightGridSet). The frame drawn next
+ *  poses the world at its own time again. A frame inside a render finds the measure before it made as the one after the frame before it
+ *  (lightGridShift): one measure every grid step. A still of any frame takes the same two as that frame in a render. True when the frame
+ *  has to be drawn again with it; a Scene whose light does not move: false, nothing done. */
+async function lightGridSettle(engine) {
+  const world = state.host?.world, now = state.lightNow;
+  if (!world?.lightGridMeasure) return false;
+  const rendering = engine.exporting || typeof window.__videoRender !== 'undefined';
+  // a world's first frame: its own measure first (the light cache is made by it)
+  if (rendering && !world.lightGridReady()) await world.envVisReady?.();
+  if (!rendering || !now?.env || !world.lightGridReady()) { world.lightGridOff(); return false; }
+  const { env, time, rig } = now;
+  const rigAt = worldRigIn(engine, time), clock = worldClockIn(engine, time);
+  let live = null;
+  try { live = shutterLive(engine, world, time, rigAt); } catch { live = null; }
+  if (!world.lightKeyed() && !live) { world.lightGridOff(); return false; }
+  const entry = resolveRigAt(rigEntriesOf(engine), time);
+  const start = Number(entry?.startTime) || 0;
+  const k = Math.floor((time - start) / LIGHT_GRID_STEP + 1e-6);
+  const t0 = start + k * LIGHT_GRID_STEP, t1 = t0 + LIGHT_GRID_STEP;
+  const w = Math.min(1, Math.max(0, (time - t0) / LIGHT_GRID_STEP));
+  // the measures hold while the project stands still (the Scene as built, its Rig, the channels, the frame's size), as the meter's samples
+  const epoch = [state.builtKey, state.builtGeneration, entry?.rig, env.channels, engine.videoSize.w, engine.videoSize.h];
+  if (!state.lightGrid || state.lightGrid.epoch.some((v, i) => v !== epoch[i])) state.lightGrid = { epoch, id: (state.lightGridSeq = (state.lightGridSeq || 0) + 1) };
+  const tag = (t) => `${state.lightGrid.id}:${Math.round(t * 1e6)}`;
+  const want = { a: tag(t0), b: w > 1e-6 ? tag(t1) : null };
+  let have = world.lightGridTags();
+  if (have.a !== want.a && have.b === want.a && world.lightGridShift()) have = world.lightGridTags();
+  const need = [];
+  if (have.a !== want.a) need.push(['a', t0, want.a]);
+  if (want.b && (have.a !== want.a || have.b !== want.b)) need.push(['b', t1, want.b]);
+  if (need.length) {
+    const { w: W, h: H } = engine.videoSize;
+    const ownCamera = !!rig?.scene?.camera;
+    const rest = (H * 0.5) / Math.tan((28 * Math.PI) / 180 / 2);
+    const rigged = !!world.rigInfo && Array.isArray(rig?.scene?.objects) && rig.scene.objects.some((o) => o?.skeleton && o?.pose);
+    const poseAt = (t) => {
+      const pose = resolveCameraPose(env.channels, env.clipsMap, (ch) => env.layoutMap?.get(ch.id), t, { width: W, height: H }) || null;
+      const proxy = pose ? cameraProxyFromPose(pose, W, H) : null;
+      let nodePoses = {};
+      if (rigged) {
+        state.scenePoser ||= createScenePoser();
+        nodePoses = state.scenePoser.pose(worldClocksScene(rig.scene), clock(t), (id) => world.rigInfo(id)).nodePoses;
+      }
+      const models = worldModelsAt(engine, env, t, rigAt, clock);
+      live?.at(t);
+      const camera = ownCamera ? null : worldCamera(proxy, rest);
+      const lens = ownCamera ? null : worldLens(getCameraDofSettings(pose, rest), W, camera.fov, W / H);
+      world.setPose({ camera, steer: ownCamera && proxy ? worldSteer(proxy, rest) : null, objects: withBackdropAt(engine, rigAt, t, models?.objects), lens, time: clock(t),
+        nodePoses: { ...(models?.nodePoses || {}), ...nodePoses }, ...(models?.morphs ? { morphs: models.morphs } : {}) });
+    };
+    state.lightGridBusy = true;
+    try {
+      for (const [slot, t, tg] of need) {
+        poseAt(t);
+        if (!(await world.lightGridMeasure(slot, tg))) { world.lightGridOff(); break; }
+      }
+    } catch (e) {
+      console.warn('[world3d] Draft\'s light could not be measured on its time grid', e?.message || e);
+      world.lightGridOff();
+    } finally {
+      state.lightGridBusy = false;
+      live?.done();
+      try { worldModelsAt(engine, env, time, rigAt, clock); } catch { /* the frame poses them again */ }
+      // the frame's own pose comes back with the caller's render (poseWorld sets it again)
+      state.poseKey = null;
+    }
+  }
+  if (!world.lightGridTags().a) return need.length > 0;
+  world.lightGridSet(w);
+  return true;
 }
 
 /** (physcam) A render's frame waits for its auto-exposure: the light the meter reads measured (envVisReady), the samples its frame still
@@ -1318,10 +1597,11 @@ function poseWorld(engine, time, rig, models, parts, backdrop) {
   const visibleAt = Number.isFinite(engine.shutterFrameTime) ? sceneTimeAt(rigEntriesOf(engine), engine.shutterFrameTime) : null;
   const poseKey = JSON.stringify([camera, steer, objects, lens, time, sceneT, poseSig, ...(visibleAt != null ? [visibleAt] : [])]);
   // the pose the world holds: a repaint asked for by the world clears state.poseKey (so the next frame poses again), never this
+  const moved = poseKey !== state.posed;
   state.posed = poseKey;
   if (poseKey !== state.poseKey) {
     state.poseKey = poseKey;
-    state.touched = performance.now();
+    if (moved) state.touched = performance.now();
     host.world.setPose({ camera, steer, objects, lens, time: sceneT, nodePoses, pinhole: !!diag, ...(morphs ? { morphs } : null), ...(visibleAt != null ? { visibleAt } : null) });
   }
   // A Scene that films from its own camera films a model's own pass from it too (a model out of the world, by one of the six, a blur or
@@ -1501,6 +1781,8 @@ function drawWorldFrameNow(engine, time, rig, models, parts, backdrop, fx = [], 
     return { id: g.itemId, key: d.key, values: d.values, ramps: d.ramps, objects };
   }).filter(Boolean));
   host.world.setPlaying(!!engine.isPlaying);
+  // (hair lab, phase 3) the preview's frames (a groom draws a share of its clones while playing or scrubbed), not a render's
+  host.world.setPreview?.(!(engine.exporting || state.filming || RENDER_PAGE || typeof window.__videoRender !== 'undefined'));
   // (octane2) what the Scene shows (render.passes) and the masks the timeline's world mattes ask for
   host.world.setPasses?.(rig.render?.passes, state.maskSets);
   const shown = rig.render?.passes?.show;
@@ -1520,8 +1802,51 @@ function drawWorldFrameNow(engine, time, rig, models, parts, backdrop, fx = [], 
   // A render's traced frame stays until the pose moves on: more repaints follow it before the frame is read.
   // Only a Final render's own repaints: a Draft render later in the same page, at a pose a Final frame once had, is drawn, not that trace.
   const filming = state.filming || (state.filmedPose === poseKey && filmsFinal(rig));
-  // (robust) a preview Final stopped on a GPU failure (worldStatus) traces nothing until Final is turned on again
-  host.world.setTrace(filming || (state.final && !state.finalFailed && !state.finalStarting && !engine.isPlaying && !engine.exporting && performance.now() - state.touched > 180 && !state.hidden?.length));
+  // (robust) a preview Final stopped on a GPU failure (worldStatus) traces nothing until Final is turned on again.
+  // Never start tracing while the world still holds a lightweight Flat/Clay build (wait for the Standard upgrade rebuild to finish).
+  const builtStandard = (host.world.draftMode || 'standard') === 'standard';
+  const wasPlaying = !!state.wasPlaying;
+  state.wasPlaying = !!engine.isPlaying;
+  if (engine.isPlaying && state.load?.stage === 'final') reportLoad(null);
+  // (finalsim) Final waits for the sims' cache: nothing traced, the sims held, their bake started once and shown in the notice
+  const simStatus = host.world.getSimCacheStatus?.() ?? null;
+  const simWait = builtStandard ? finalSimWait(simStatus, { final: state.final && !state.finalFailed, filming, exporting: !!engine.exporting, renderPage: RENDER_PAGE, disabled: state.simCacheDisabled }) : null;
+  host.world.setSimCacheHold?.(!!simWait);
+  if (simWait) {
+    if (!simWait.baking && !simWait.loading && !simWaitStopped(simWait.key) && !worldBusy()) {
+      state.simWaitTries.set(simWait.key, (state.simWaitTries.get(simWait.key) || 0) + 1);
+      startWorldSimCache(engine);
+    }
+    const line = simWaitLoad(host.world.getSimCacheStatus?.() ?? simWait, simWaitStopped(simWait.key));
+    if (!sameLoad(line, state.load)) reportLoad(line, true);
+  } else if (state.load?.stage === 'simcache') {
+    reportLoad(null);
+  }
+  // A simplified preview sim (worldSims' proxy) that Final will not wait out (caching off, or its cache failed): the exact one, once
+  if (!simWait && state.final && !state.finalFailed && simStatus?.proxy && !state.exactSwapping && !engine.exporting) {
+    state.exactSwapping = true;
+    host.world.ensureExactSim?.().then(() => {
+      state.exactSwapping = false;
+      state.poseKey = null;
+      if (!engine.isPlaying && !engine.exporting) engine.renderFrame?.();
+    }, () => { state.exactSwapping = false; });
+  }
+  if (wasPlaying && !engine.isPlaying && builtStandard && state.final && !simWait && !state.finalFailed && !engine.exporting && !worldBusy()) {
+    reportLoad({ stage: 'final' }, !host.world.pt);
+  }
+  let wantTrace = builtStandard && (filming || (state.final && !simWait && !state.exactSwapping && !state.finalFailed && !state.finalStarting && !engine.isPlaying && !engine.exporting && performance.now() - state.touched > 180 && !state.hidden?.length));
+  // First-time Final trace (including after Flat/Clay -> Standard upgrade or releaseTracer): paint the loading badge before building the tracer.
+  if (wantTrace && !host.world.traceWanted && !host.world.pt && !filming && !engine.exporting && !worldBusy() && state.load?.stage !== 'final') {
+    reportLoad({ stage: 'final' }, true);
+    state.finalStarting = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      state.finalStarting = false;
+      if (state.final && !engine.isPlaying) engine.renderFrame?.();
+    }));
+    wantTrace = false;
+  }
+  host.world.setFinalMode?.(!!(builtStandard && (filming || (state.final && !simWait && !state.finalFailed && !engine.exporting))));
+  host.world.setTrace(wantTrace);
   // A WebGPU canvas is blank again once it has been shown, so the plate only reads frames drawn in this same task.
   // A new compositor has an empty plate, and the canvas keeps nothing once it has been shown.
   state.fresh = host.world.needsFrame() || engine.exporting || filming || state.plate?.renderer !== engine.renderer;
@@ -1553,7 +1878,8 @@ function drawWorldFrameNow(engine, time, rig, models, parts, backdrop, fx = [], 
     if (engine.exporting && frameFaultOn('blankWorld')) { host.world.renderer.setRenderTarget(null); host.world.renderer.clear(); drew = undefined; }
     else drew = host.world.frame({ wait: !atOnce, settle: !atOnce });
     if (drew === false) state.fresh = false;
-    else if (state.load && state.load.stage !== 'final') reportLoad(null);
+    else if (state.load && !atOnce && !state.building && !state.final && state.load.stage !== 'simcache' && state.load.stage !== 'final') waitForFirstPreviewFrame(host);
+    else if (state.load && !state.building && (state.load.stage !== 'final' || (host.world.traceWanted && !host.world.traceDirty && (host.world.spp || 0) > 0))) reportLoad(null);
   }
   // ... as this frame drew it: Final's trace has its own exposure, environment and no contact shadows (worldLookFor).
   if (engine.worldLook) engine.worldLook = worldLookFor(host.world, rig, engine.worldLook.lookOf, engine.worldLook.exposure);
@@ -1771,6 +2097,7 @@ export function worldLayerResult(engine) {
         m.uniforms.uGrain.value = state.plateLook?.grain || 0;
         m.uniforms.uGrainSeed.value = state.plateLook?.seed || 0;
         m.uniforms.uSharpen.value = state.plateLook?.sharpen || 0;
+        m.uniforms.uDetails.value = state.plateLook?.details || 0;
         m.uniforms.uBlackTint.value.fromArray(state.plateLook?.blackTint || [1, 1, 1]);
         m.uniforms.uTexel.value.set(1 / Math.max(1, width), 1 / Math.max(1, bands * height));
       }
@@ -2061,6 +2388,14 @@ const TRACER_REST_MS = 30000;
  *  any frame has it: its next frame draws that state anyway, and one drawn now would still have the project left. */
 export function worldProjectChanged({ redraw = true } = {}) {
   state.generation += 1;
+  cancelWorldSimCache();
+  notifySimCache(null);
+  if (state.final) {
+    state.final = false;
+    state.finalStarting = false;
+    state.host?.world?.setTrace?.(false);
+    notifyWorldFinal();
+  }
   // The preview still holds the last world's frame, and nothing else draws until the new scene is built: draw it again without it.
   const e = state.engine;
   if (redraw && state.ready && e && !e.isPlaying && !e.exporting) e.renderFrame?.();
@@ -2143,23 +2478,48 @@ export function recoverLostPreview(host = state.host) {
 
 /** Gives back everything the world holds, its GPU device included. Leaving the editor ends here; the next Scene loads it again. */
 export function releaseWorld() {
-  if (state.building) { state.releasing = true; return; }
+  state.releaseToken += 1;
+  clearTimeout(state.tracerRest); state.tracerRest = null;
+  clearTimeout(state.faultTimer); state.faultTimer = null;
+  clearTimeout(state.loadTimer); state.loadTimer = null;
+  state.noticeWatch?.note(null);
+  state.final = false;
+  state.pumping = false;
+  state.drawing = false;
+  cancelWorldSimCache();
+  if (state.building) {
+    state.releasing = true;
+    // Mark world disposed and wake any pending asset fetch immediately so buildScene unwinds and destroys the GPU device at once.
+    if (state.host?.world) state.host.world.disposed = true;
+    state.abortBuild?.();
+    state.abortBuild = null;
+    return;
+  }
   state.releasing = false;
-  clearTimeout(state.tracerRest);
   const { host, plate } = state;
-  if (plate) { plate.target.dispose(); plate.shadowTarget.dispose(); plate.texture.dispose(); plate.material.dispose(); plate.shadowMaterial.dispose(); }
   state.plate = null; state.plateGeneration = -1;
   state.previewGeneration = -1; state.previewMeta = null;
-  state.solidPreview?.texture?.dispose(); state.solidPreview = null;
-  state.farmTexture?.dispose(); state.farmTexture = null; state.farmFrame = null; state.plateFarm = null;
+  const solidPreview = state.solidPreview; state.solidPreview = null;
+  const farmTexture = state.farmTexture; state.farmTexture = null; state.farmFrame = null; state.plateFarm = null;
   state.meshFiles = null;
   state.lettersShown = null; state.flatShown = null; state.deferred = null;
   state.meter = null;
   state.key = null; state.lookKey = null; state.liveKey = null; state.poseKey = null; state.posed = null; state.builtKey = null; state.builtItems = null; state.builtNodes = null; state.hidden = null;
   state.ready = false; state.final = false; state.engine = null; state.finalFailed = null;
   state.host = null; state.loading = null;
+  notifyWorldFinal();
+  notifySimCache(null);
   reportLoad(null);
-  host?.dispose();
+  // Always dispose host (destroying the World3D WebGPU device) first; Three.js WebGPU may throw in Pipelines.delete
+  // (`usedTimes`) when disposing plate materials after the compositor renderer has already been disposed.
+  try { host?.dispose(); } catch { /* already disposed */ }
+  if (plate) {
+    for (const d of [plate.target, plate.shadowTarget, plate.texture, plate.material, plate.shadowMaterial, ...(plate.masks || []).flatMap((m) => [m.target, m.material])]) {
+      try { d?.dispose?.(); } catch { /* compositor renderer may already be disposed */ }
+    }
+  }
+  try { solidPreview?.texture?.dispose(); } catch { /* ignore */ }
+  try { farmTexture?.dispose(); } catch { /* ignore */ }
 }
 
 /** The player bar's own Final options (spp, bounces, denoise, ...) once its Final has been turned on in this page, else null: the
@@ -2168,17 +2528,24 @@ export const worldPreviewTrace = () => (state.finalSeen ? state.traceOptions : n
 
 /** Draft 3D or Final 3D, from the toggle in the player bar. While Final is on, this keeps asking for frames until it is done. */
 export function setWorldFinal(engine, on, options) {
+  const prev = !!state.final;
   const starting = !!on && !state.final;
   state.final = !!on;
+  if (prev !== state.final) notifyWorldFinal();
   if (on) state.finalSeen = true;
+  if (starting) state.simWaitTries.clear();
   const w = state.host?.world;
+  // (finalsim) a Final that waits for the sims' cache is not Final yet (the frame's own pass decides: finalSimWait); a preview's
+  // simplified sim is swapped for the exact one there too, when Final does not wait for the cache
+  const waits = !!finalSimWait(w?.getSimCacheStatus?.() ?? null, { final: !!on, renderPage: RENDER_PAGE, disabled: state.simCacheDisabled, exporting: !!engine?.exporting });
+  w?.setFinalMode?.(!!on && !waits);
   // Final on pause is a still: the radiance cache is on unless the options say false
   // (renderpro) the keys a render may have set and these options leave out go back to their defaults, not the render's
   if (options) { state.traceOptions = options; w?.setTraceOptions({ ...TRACE_UNSET, ...options, radianceCache: options.radianceCache !== false }); }
   clearTimeout(state.tracerRest);
   // The tracer's first sample can take many seconds on a big scene (geometry, textures, shaders), and building it holds the page for
   // some of them: the badge is shown at once and painted, and only then may the trace start (prepareWorldFrame), so it is seen.
-  if (starting && (!state.load || state.load.stage === 'final')) {
+  if (starting && !worldBusy() && !waits) {
     reportLoad({ stage: 'final' }, true);
     state.finalStarting = true;
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -2189,8 +2556,10 @@ export function setWorldFinal(engine, on, options) {
   if (!on) state.finalStarting = false;
   // (robust) turned off, a Final the GPU stopped may be tried again
   if (!on) state.finalFailed = null;
-  if (!on && state.load?.stage === 'final') reportLoad(null);
+  if (!on && (state.load?.stage === 'final' || state.load?.stage === 'simcache')) reportLoad(null);
   if (!on) {
+    // (finalsim) Draft again: the sims are stepped and shown as Draft does (a bake under way goes on beside the preview)
+    w?.setSimCacheHold?.(false);
     w?.setTrace(false);
     w?.invalidate();
     state.tracerRest = setTimeout(() => { if (!state.final) state.host?.world.releaseTracer(); }, TRACER_REST_MS);
@@ -2203,7 +2572,8 @@ export function setWorldFinal(engine, on, options) {
     if (!state.final) { state.pumping = false; return; }
     const world = state.host?.world;
     // A trace waits for hands to stop, and only a repaint can see that they have: a moved camera asks for a few frames, then nothing would.
-    if (world && !engine.isPlaying && !engine.exporting && (world.needsFrame() || !world.traceWanted) && !world.gpuBusy) engine.renderFrame?.();
+    // (finalsim) while Final waits for the sims' cache nothing traces and nothing moves: no frame is asked for but the world's own
+    if (world && !engine.isPlaying && !engine.exporting && (world.needsFrame() || (!world.traceWanted && state.load?.stage !== 'simcache')) && !world.gpuBusy) engine.renderFrame?.();
     requestAnimationFrame(pump);
   };
   requestAnimationFrame(pump);
@@ -2212,6 +2582,11 @@ export function setWorldFinal(engine, on, options) {
 /** The world's loads and scene builds started so far (counting up), and whether one is under way: a render page's warm-up
  *  (renderPrime.js) tells from them that a frame it drew asked the world for nothing new. */
 export const worldBuildsStarted = () => state.builds;
+/** (warmfix) A render's warm-up holds the world on one Scene layer while it primes (on), and lets it go after (off). */
+export function holdWorldForWarmup(on) { state.warmupHold = on ? createWorldHold() : null; }
+/** (warmfix) The scene builds started after build number `mark` (worldBuildsStarted then), as { n, item, at, by }: `by` "render" for a
+ *  render's draw (its frames and its warm-up's prime captures), "preview" for the preview's (a capture's restore of the playhead). */
+export const worldBuildsSince = (mark) => state.buildLog.filter((b) => b.n > mark).map((b) => ({ ...b }));
 export const worldBusy = () => state.building || (!!state.loading && !state.host && !state.failed);
 
 /** Everything a first frame needs has landed: the bundle, the models, the environment. For a render, which cannot show a late frame. */
@@ -2369,6 +2744,8 @@ async function settleWorldFrameNow(engine, { fps = null, prime = false, handoff:
   if (rebuilt && wasReady) engine.renderFrame();
   // (physcam) the auto-exposure's samples this frame drew are read, and its exposure taken, before it settles or traces
   const exposed = !prime && await meterSettle(engine);
+  // (draftlight r4) a Draft frame drawn at once whose light moves takes Draft's light from the grid times either side of it (lightGridSettle)
+  const gridLit = !prime && !filmsFinal(rig) && await lightGridSettle(engine);
   // (night run 2026-11-10) a Draft render waits for this build's measure of the sky behind its walls (WorldRenderer.envVisReady), so its
   // frame has it; a set that closes nothing has it at once
   const sky = !filmsFinal(rig) && !!(await state.host.world.envVisReady?.());
@@ -2389,7 +2766,7 @@ async function settleWorldFrameNow(engine, { fps = null, prime = false, handoff:
   if (rendering) await stopOnFailedProgram(state.host.world);
   // A still's next repaint is the frame that is kept: the world's canvas must not have been read since the last rendering update, or that
   // read's picture is what the compositor gets (worldHandoff.js). Waited for first, so the caller repaints after it.
-  if (!filmsFinal(rig) || !rendering || prime) return (!!handoff && await worldHandoffReady(handoff)) || !wasReady || rebuilt || volumes || sky || exposed;
+  if (!filmsFinal(rig) || !rendering || prime) return (!!handoff && await worldHandoffReady(handoff)) || !wasReady || rebuilt || volumes || sky || exposed || gridLit;
   const w = state.host.world;
   // (gaps1) a Final picture with more pixels than the path tracer's per-pixel buffers hold: say so before it fails inside the tracer
   const traceTooBig = w.traceSizeError?.();
@@ -2851,11 +3228,11 @@ export async function worldStatus() {
     if (state.engine && !state.engine.isPlaying) state.engine.renderFrame?.();
     return { failed: state.finalFailed, done: false, spp: 0, target: w.trace.spp, seconds: 0 };
   }
-  const spp = Math.round(w.spp || 0);
+  const spp = w.traceDirty ? 0 : Math.round(w.spp || 0);
   // Final's notice (WorldLoadBadge) is for its start only: gone at the first sample, as the samples count in the player bar. A trace
   // whose first sample lands before the notice would show (a camera nudge on a tracer already built) never shows one.
   if (done || spp > 0) { if (state.load?.stage === 'final') reportLoad(null); }
-  else if (!state.load) reportLoad({ stage: 'final' });
+  else if (!state.load) reportLoad({ stage: 'final' }, !w.pt);
   // the time to the finished picture once it is there, not the time since the trace began
   return { done, spp, target: w.trace.spp, seconds: ((done && w.traceEnd ? w.traceEnd : performance.now()) - (w.traceStart || 0)) / 1000 };
 }

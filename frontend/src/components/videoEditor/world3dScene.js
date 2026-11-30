@@ -79,8 +79,15 @@ export function worldSteer(proxy, rest) {
     position: [proxy.position.x / rest, proxy.position.y / rest, (proxy.position.z - rest) / rest],
     quaternion: proxy.quaternion.toArray(),
     zoom: half(28) / half(proxy.fov),
+    // (lensshift) the Camera layer's lens shift (projectCamera.js cameraLensShift), only when there is one: the scene camera's frame
+    // slides by it too (WorldRenderer adds it to the scene camera's own `shift`)
+    ...shiftOf(proxy),
   };
 }
+
+/** (lensshift) A camera proxy's lens shift as a pose field, `{ shift: [x, y] }` (shares of the frame), or nothing without one: a pose
+ *  without a shift is the object it always was (the world's pose key, and so every frame, unchanged). */
+const shiftOf = (proxy) => (proxy?.shift && (proxy.shift[0] || proxy.shift[1]) ? { shift: [proxy.shift[0], proxy.shift[1]] } : {});
 
 // A flat Ambient has no direction to trace, so it joins the environment it is closest to in the render.
 const isAmbient = (l) => l.type === 'ambient' || l.type === 'hemisphere';
@@ -147,6 +154,9 @@ export function worldSceneFromRig(rawRig, { W, H, models = [], materials = {}, b
   const lights = rig.lights.map(worldLight).filter(Boolean);
   const ambient = ambientOf(rig);
   const env = { intensity: rig.env.intensity + ambient, rotation: rig.env.rotY, background: rig.cyclorama?.shape === 'none' && rawRig?.scene ? 'env' : 'none' };
+  // The panorama's tilt (the Rig panel's Rotation X and Z). Only written once turned, so an untilted scene's build key stays what it was.
+  if (rig.env.rotX) env.rotationX = rig.env.rotX;
+  if (rig.env.rotZ) env.rotationZ = rig.env.rotZ;
   const hdri = resolveEnvUrl(rig.env);
   if (hdri) env.hdri = hdri;
   if (rig.env.tint) env.tint = rig.env.tint;
@@ -164,6 +174,8 @@ export function worldSceneFromRig(rawRig, { W, H, models = [], materials = {}, b
       env.intensity = was > 0 ? own.intensity * (now / was) : Math.max(0, own.intensity + now - was);
     }
     if (Number.isFinite(own.rotation)) env.rotation = own.rotation + (rig.env.rotY - rest.env.rotY);
+    if (Number.isFinite(own.rotationX)) env.rotationX = own.rotationX + (rig.env.rotX - rest.env.rotX);
+    if (Number.isFinite(own.rotationZ)) env.rotationZ = own.rotationZ + (rig.env.rotZ - rest.env.rotZ);
   }
   // (ownercalls) With no map at all, an Ambient's or a Hemisphere's light was dropped in a world (it joins a map that is not there): it is
   // a flat world of its own light now (env.flat, its colour by the tint below), as bright as three lights a classic Rig with it: three
@@ -285,7 +297,8 @@ export function worldLiveValues(scene) {
   return {
     lights: scene.lights,
     // (ownercalls) the Ambients' and Hemispheres' colours: the environment's tint (world3dScene ambientTint), none when every one is white
-    env: { intensity: scene.env.intensity, rotation: scene.env.rotation, ...(scene.env.ambientTint ? { ambientTint: scene.env.ambientTint } : {}), ...(scene.env.sky ? { sky: scene.env.sky } : {}) },
+    env: { intensity: scene.env.intensity, rotation: scene.env.rotation, ...(scene.env.rotationX ? { rotationX: scene.env.rotationX } : {}),
+      ...(scene.env.rotationZ ? { rotationZ: scene.env.rotationZ } : {}), ...(scene.env.ambientTint ? { ambientTint: scene.env.ambientTint } : {}), ...(scene.env.sky ? { sky: scene.env.sky } : {}) },
     // (ownercalls) and the backdrop's opacity: its alpha, at rest and keyed
     materials: paint ? { [backdrop.material]: { base: paint.base, ...(paint.alpha < 1 ? { alpha: paint.alpha } : {}) } } : {},
     catchers: backdrop?.catcher ? { [backdrop.id]: backdrop.catcher } : {},
@@ -324,5 +337,7 @@ export function worldCamera(proxy, fallbackDistance) {
     position: proxy.position.toArray().map((v) => v * WORLD_UNITS),
     quaternion: proxy.quaternion.toArray(),
     fov: proxy.fov,
+    // (lensshift) the Camera layer's lens shift, so the world slides with the layers it films
+    ...shiftOf(proxy),
   };
 }

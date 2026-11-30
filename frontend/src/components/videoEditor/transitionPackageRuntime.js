@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as sdk from './transitionPackageSdk';
+import { threeNamespace } from './threeClassic.js';
 
 function layerFrame(mesh, material, texture, bounds, empty = false, pictureBounds = null, contentBounds = null) {
   return Object.freeze({
@@ -401,7 +402,8 @@ function createEntry({ channelState, preset, renderer, camera, width, height, re
   const scheduleRender = () => queueEntryRender(entry, requestRender);
   const initContext = Object.freeze({
     runtimeVersion: sdk.RUNTIME_VERSION,
-    THREE,
+    // all of three as one object: the WebGL build on the WebGL engine, three's core on WebGPU (threeClassic.js)
+    THREE: threeNamespace(),
     sdk,
     renderer,
     camera,

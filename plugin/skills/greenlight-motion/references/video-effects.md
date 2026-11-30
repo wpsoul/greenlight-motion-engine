@@ -532,7 +532,7 @@ Omitting `type` means Directional. Both types share the same palette, speed, blu
 
 ## Gradient Sweep
 
-`gradientSweep` (**Gradient Sweep**, group Gradient, both scopes) sweeps one light band with a 5-stop palette ramp across the layer's alpha — the Gradient Sweep Text motion template generalised to any layer. `params.mode` selects what the band does:
+`gradientSweep` (**Gradient Sweep**, group Gradient, both scopes) sweeps one light band with a 5-stop palette ramp across the layer's alpha — the Gradient Sweep Text template generalised to any layer. `params.mode` selects what the band does:
 
 - `0` — **Reveal** (default): ahead of the band the layer is hidden and defocused (`leadBlur`); the band paints it with the palette; behind it the real pixels settle in, trailed by a cooled edge outline (`strokeWidth`/`strokeOpacity`/`strokeFade`, colour `strokeColor`) that dissolves after the pass.
 - `1` — **Silhouette**: the text template's look on any alpha — band + faint `coolFill` interior + outline; the layer's own pixels are never shown, and everything fades out after the pass.
@@ -1255,7 +1255,7 @@ A flat device chassis drawn around a flat picture, for a flat shot. A device tha
 - `mfVariant` (`safari` / `chrome` / `arc` / `minimal`), `mfTheme` (`light` / `dark`) and `mfUrl` apply to the `browser` chassis only. `mfStand`, `mfNano` and `mfBand` are per-device extras (0/1).
 - The framed device is ONE image: the layer's own 3D tilt (`rotateX` / `rotateY`) keystones the chassis with the screen, and Mockup Frame runs FIRST in the geometry chain, so `regionDistort`, `bend`, `meshWarp`, `bezierWarp`, `droste`, [`pryzm`](#pryzm-entry), `cornerPin` and `repetile` on the same item reshape the whole device (listing order in `layerEffects` does not matter). With `mfSizeMode` `1` those stages work on the layer box grown to cover the overflowing chassis. A framed layer is rendered SEATED into the screen (the artwork's own pixels are moved into the chassis screen on the layer's plane before masks, fills, glow and overlay effects run), so those effects act on the seated artwork and a big or tilted layer never needs pixels outside the frame. Overlay effects that resample through the layer box (CRT Matrix, VHS), Layer Mask, Depth Scan and Grow Fill (`autoFill`) are exact on a 3D-tilted layer too — the box is the plane's projective map, not an affine frame.
 - The numbers keyframe as same-name tracks; the selects and strings do not.
-- Not the same thing as a **device mockup layer** — that is a rendered `video` clip carrying a `mockupConfig` (see motionfast.md (GreenLight Dash only)). This is a layer effect on artwork you already have on the timeline.
+- Not the same thing as a **device mockup layer** — that is a rendered `video` clip carrying a `mockupConfig` (see mockup.md (GreenLight Dash only)). This is a layer effect on artwork you already have on the timeline.
 
 # GLEA — Warp Layer Effects
 

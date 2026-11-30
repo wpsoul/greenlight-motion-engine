@@ -33,6 +33,9 @@ let maskVisibleScratch = null;
  * mask's feather/expand/grow are COMPOSITION px, so this is what converts them.
  *
  * Returns { plate, box, amount } or null as an exact bypass.
+ *
+ * (behind) `lm.only`: one mask id — the stack narrowed to that mask (nothing covered when it is not on), in a plate of its own,
+ * published nowhere: a BEHIND matte's per-object isolate (adjustmentComposite.js, behindDepthPass.js).
  */
 export function resolveMaskCoveragePlate(engine, src, lm, layerMesh, cam, t, ss = 1) {
   const renderer = engine.renderer;
@@ -54,6 +57,8 @@ export function resolveMaskCoveragePlate(engine, src, lm, layerMesh, cam, t, ss 
     integrateRate: integratePathRate,
   });
   if (!resolved) return null;
+  const only = typeof lm.only === 'string' ? lm.only : null;
+  if (only) resolved.masks = resolved.masks.filter((m) => m.mid === only);
 
   // ── Plate size ──
   // Quantized on the LONG edge so a continuous camera push-in re-rasters a
@@ -97,7 +102,7 @@ export function resolveMaskCoveragePlate(engine, src, lm, layerMesh, cam, t, ss 
     : null;
 
   // ── Coverage raster, cached on content ──
-  const cacheKey = `${item.id}:${effect.eid || 'lm'}`;
+  const cacheKey = `${item.id}:${effect.eid || 'lm'}${only ? `:${only}` : ''}`;
   const plate = ensureTextTexture({ current: engine.maskPlateCache }, cacheKey, pw, ph);
   const hash = maskGeomHash(resolved.masks, plateRef, pw, ph, frameFor);
   if (plate.maskHash !== hash) {
@@ -107,8 +112,10 @@ export function resolveMaskCoveragePlate(engine, src, lm, layerMesh, cam, t, ss 
   }
   // Published for the two consumers that bake off this isolate's alpha and
   // would otherwise never notice it changed — see maskCoverageStampRef.
-  engine.maskCoverageStamp.set(item.id, `${hash}:${pw}x${ph}`);
-  engine.maskCoverageByItem.set(item.id, { plate, amount: resolved.amount });
+  if (!only) {
+    engine.maskCoverageStamp.set(item.id, `${hash}:${pw}x${ph}`);
+    engine.maskCoverageByItem.set(item.id, { plate, amount: resolved.amount });
+  }
 
   return { plate, box, amount: resolved.amount };
 }

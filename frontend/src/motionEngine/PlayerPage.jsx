@@ -12,7 +12,7 @@
  * the changes made here, to the app (./pageEdits.js). An agent never writes UI.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { EngineCanvas, engineSettle } from './EngineCanvas';
+import { EngineCanvas, assertRendererAlive, engineSettle, onLiveRenderer } from './EngineCanvas';
 import { useVideoEditorStore } from '../components/videoEditor/videoEditorStore';
 import { getTimelineLayout } from '../components/videoEditor/speedUtils';
 import { waitForMediaReady } from '../components/videoEditor/renderWarmup';
@@ -51,7 +51,7 @@ import { FarmPane, useFarm } from './FarmPane';
 // (chatswitch) a film's 3D Scenes in the mode the page renders (the film's own, or the Render pane's 3D), and the preview's own Draft |
 // Final (the studio's switch in the player bar: the app's own Final, it traces only on pause)
 import { filmWorldMode, withWorldMode, sceneRender, worldTraceOptions } from './worldMode';
-import { setWorldFinal, worldStatus, watchWorldLoad, worldInUse } from '../components/videoEditor/world3dLayer';
+import { getWorldDraftMode, setWorldDraftMode, setWorldFinal, watchWorldDraftMode, watchWorldLoad, worldInUse, worldStatus } from '../components/videoEditor/world3dLayer';
 import { normalizeRigRender } from '../components/videoEditor/rig3d';
 import { REVIEW_TOOLS } from './reviewNotes';
 // the camera's focus probe, the editor Player's own (studio/camera.js: the focus pad, Pick in preview)
@@ -1262,8 +1262,9 @@ export function PlayerPage({ project: source, assets, theme = 'dark', pinCameraR
     setRender({ progress: 0, phase: 'Preparing' });
     try {
       await waitForMediaReady({ channels: project.channels, clips: project.clips, getPlayer: () => playerRef.current, range: null, settle });
+      await assertRendererAlive(player, 'before the render');
       setRender({ progress: 0, phase: 'Rendering' });
-      const res = await player.exportVideo('mp4', (p) => setRender({ progress: p, phase: 'Rendering' }), abort.signal, fps);
+      const res = await onLiveRenderer(player, 'during the render', () => player.exportVideo('mp4', (p) => setRender({ progress: p, phase: 'Rendering' }), abort.signal, fps));
       if (!res?.blob) throw new Error('the render produced no file');
       setRender({ progress: 1, phase: 'Saving' });
       await saveFile(res.blob, `${slug(title)}.mp4`);
@@ -1368,7 +1369,9 @@ export function PlayerPage({ project: source, assets, theme = 'dark', pinCameraR
         await needPlayer();
         await waitForMediaReady({ channels: project.channels, clips: project.clips, getPlayer: () => playerRef.current, range: null, settle });
         const part = range && Number.isFinite(Number(range.end)) ? { start: Number(range.start) || 0, end: Number(range.end) } : null;
-        const res = await (await needPlayer()).exportVideo('mp4', onProgress, undefined, Number(f) || 30, null, null, part, audio === false ? { noAudio: true } : null);
+        const p = await needPlayer();
+        await assertRendererAlive(p, 'before the render');
+        const res = await onLiveRenderer(p, 'during the render', () => p.exportVideo('mp4', onProgress, undefined, Number(f) || 30, null, null, part, audio === false ? { noAudio: true } : null));
         if (!res?.blob) throw new Error('the render produced no file');
         const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(res.blob); });
         // (badframes) the frames the frame guard drew again, by reason (frameGuard.js): the file is whole, the render says so
@@ -1399,6 +1402,12 @@ export function PlayerPage({ project: source, assets, theme = 'dark', pinCameraR
         set: (m) => { if (m === null || m === 'draft' || m === 'final') setWorldMode(m); },
         preview: ownWorld ? (previewMode || 'draft') : null,
         setPreview: (m) => { if (m === null || m === 'draft' || m === 'final') setPreviewMode(m); },
+        draftMode: ownWorld ? getWorldDraftMode() : null,
+        setDraftMode: (m) => {
+          if (m !== null && m !== 'standard' && m !== 'flat' && m !== 'clay') return;
+          setWorldDraftMode(playerRef.current?.engine?.engine, m);
+        },
+        watchDraftMode: (fn) => watchWorldDraftMode(fn),
         status: () => worldStatus(),
         watchLoad: (fn) => watchWorldLoad(fn),
         rendering: () => !!playerRef.current?.engine?.engine?.exporting,   // an MP4 under way: its mode stays as it started
@@ -1409,16 +1418,23 @@ export function PlayerPage({ project: source, assets, theme = 'dark', pinCameraR
         const time = Math.max(0, Number(t) || 0);
         if (!(typeof drawn === 'string' && drawn.startsWith('data:image/'))) await needPlayer();
         await waitForMediaReady({ channels: project.channels, clips: project.clips, getPlayer: () => playerRef.current, range: { start: time, end: time + 1e-3 }, settle });
-        const png = typeof drawn === 'string' && drawn.startsWith('data:image/') ? drawn : await playerRef.current?.captureFrameAtTime(time);
+        let png = drawn;
+        if (!(typeof png === 'string' && png.startsWith('data:image/'))) {
+          const p = playerRef.current;
+          await assertRendererAlive(p, 'before the still');
+          png = await onLiveRenderer(p, 'while drawing the still', () => p?.captureFrameAtTime(time));
+        }
         if (!png) throw new Error('the frame could not be drawn');
         return critiqueFrame(png, { project, objects, time });
       },
       renderFrame: async (t) => {
         await needPlayer();
         await waitForMediaReady({ channels: project.channels, clips: project.clips, getPlayer: () => playerRef.current, range: { start: t, end: t + 1e-3 }, settle });
+        const p = playerRef.current;
+        await assertRendererAlive(p, 'before the still');
         // A phone keeps no scene it left: a video inside one has only just been asked for this time. It lands by the second look.
-        if (phoneMode()) { await playerRef.current?.captureFrameAtTime(Math.max(0, Number(t) || 0)); await new Promise((r) => setTimeout(r, 400)); }
-        return playerRef.current?.captureFrameAtTime(Math.max(0, Number(t) || 0));
+        if (phoneMode()) { await p?.captureFrameAtTime(Math.max(0, Number(t) || 0)); await new Promise((r) => setTimeout(r, 400)); }
+        return onLiveRenderer(p, 'while drawing the still', () => p?.captureFrameAtTime(Math.max(0, Number(t) || 0)));
       },
     };
     return undefined;

@@ -139,6 +139,9 @@ export async function deleteLocalMotionTemplate(templateId) {
 // only ready templates in AI workflows", and "yes" to the old PRO templates). The checks below and the render gate
 // stay, as they did for the effects in 16.5.95, so one template can be gated again by listing its id here and
 // setting its module's `pro` (and the manifest's, tests/motion-lazy/generate_manifest.mjs).
+// 2026-11-28 the owner made the former 21 PRO again, at the INSERT from the Presets tab only (presetsLibrary.js
+// PRO_PRESET_TEMPLATES): "a template already inserted has no problems, even sent to a free user". So do NOT list them
+// here: this set is the render gate, and it stays empty.
 export const PRO_MOTION_TEMPLATE_IDS = new Set([]);
 
 export function isProMotionTemplate(templateId) {
@@ -179,6 +182,11 @@ export function loadMotionTemplates() {
 }
 
 export function motionTemplatesReady() { return !!cache; }
+
+// True while the user has a template of his own (imported, or installed by an agent over the API): the MoFast tab
+// exists only then (PLANS/ESSENTIAL_TEMPLATES.md §14 step 2: the built-in gallery is hidden). Subscribers of
+// onMotionTemplatesLoaded hear every change of the list.
+export function hasLocalMotionTemplates() { return localList.length > 0; }
 
 // ---------------------------------------------------------------------------
 // Lazy (stub) templates — every built-in (see ./registry.js).

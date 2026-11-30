@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import {
-  CAMERA_PATH_DEFAULT, CAMERA_RIG_PROPS, cameraPropsForWorldPoint, cameraWorldPosition, getCameraPose,
+  CAMERA_PATH_DEFAULT, CAMERA_RIG_PROPS, cameraPathIsLive, cameraPropsForWorldPoint, cameraWorldPosition, getCameraPose,
   refreshCameraPathHandles,
 } from './projectCamera';
 import { buildCameraTransformUpdates } from './transformWriteback';
@@ -300,6 +300,39 @@ export function moveFreeKeys({ item, keys, keyTimes = [], delta, frame, keyToler
   return out;
 }
 
+/**
+ * The camera turned in place by `deg` on one rotation axis (camTiltX / camTiltY / camRoll). Pan and Dolly live in the
+ * camera's rotated frame, so changing a tilt alone would swing the camera round the comp: they are solved again so it
+ * stays where it stands.
+ */
+export function rotateInPlace(pose, world, prop, deg, frame) {
+  const turned = { ...pose, [prop]: number(pose?.[prop]) + deg };
+  return { [prop]: round(turned[prop]), ...propsForWorld(world, turned, frame) };
+}
+
+/** Selected Free keys turned on the map: each key's camera turns in place by the same angle, its time kept. */
+export function rotateFreeKeys({ item, keys, keyTimes = [], prop, deg, frame, keyTolerancePct = 0.5 }) {
+  let out = item;
+  const tracks = { ...(out.propertyKeyframes || {}) };
+  for (const p of [prop, 'camX', 'camY', 'camDolly']) { // laid down first, for the reason in moveFreeKeys
+    if (tracks[p]?.length) continue;
+    tracks[p] = keyTimes.map((pct) => ({
+      position: pct,
+      value: String(round(number(getCameraPose(item, pct / 100, frame)?.[p]))),
+      easing: TransitionEasing.EASE_IN_OUT,
+    }));
+  }
+  out = { ...out, propertyKeyframes: tracks };
+  for (const key of keys) {
+    const u = buildCameraTransformUpdates(
+      { item: out, pct: key.pct, keyTolerancePct, forceTracks: true },
+      rotateInPlace(key.pose, key.world, prop, deg, frame),
+    );
+    out = { ...out, ...u };
+  }
+  return out;
+}
+
 /** The times a Free camera is keyed at, across its pose tracks: what a key on the map stands for. */
 export function freeKeyTimes(item) {
   const set = new Set();
@@ -307,6 +340,19 @@ export function freeKeyTimes(item) {
     for (const k of item?.propertyKeyframes?.[prop] || []) set.add(Math.round(number(k.position) * 100) / 100);
   }
   return [...set].sort((a, b) => a - b);
+}
+
+/**
+ * Whether a camera clip can be moved in the preview during live playback:
+ * only in Free mode and only when it has no pose keyframes (so dragging edits
+ * the static base pose directly without fighting or shifting keys at a moving
+ * playhead).
+ */
+export function canMoveCameraWhilePlaying(item) {
+  if (!item) return false;
+  const mode = item.cameraMoveMode || (cameraPathIsLive(item.cameraPath) ? 'path' : 'free');
+  if (mode !== 'free') return false;
+  return freeKeyTimes(item).length === 0;
 }
 
 /** Removes every pose key at one time on a Free camera. */

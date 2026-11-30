@@ -25,7 +25,7 @@ Field help: `GET /api/world3d/help?path=model3dConfig.pose.<field>` (or `model3d
 ## Contents
 
 - [The pose pipeline (`pose`)](#the-pose-pipeline-pose): [keys](#every-number-is-keyable), [clips](#clips), [root motion](#root-motion), [morphs](#morphs), [speech](#speech), [bones](#bones), [hand shapes](#hand-shapes), [constraints](#constraints), [corrective morphs](#corrective-morphs), [layers](#layers), [what a file offers](#what-a-file-offers), [rotation tracks: convert, unwrap, world to local](#rotation-tracks-convert-unwrap-world-to-local), [worked example](#worked-example-a-character-waves-looks-and-reaches)
-- [Skeletons for meshes that have none (`skeleton`)](#skeletons-for-meshes-that-have-none-skeleton): [fields](#skeleton-fields), [automatic weights](#automatic-weights), [fixes](#fixes), [a jaw that opens](#a-head-whose-jaw-opens), [clips](#skeleton-clips), [check before posing](#check-before-posing), [worked example](#worked-example-a-figure-built-rigged-and-walking)
+- [Skeletons for meshes that have none (`skeleton`)](#skeletons-for-meshes-that-have-none-skeleton): [fields](#skeleton-fields), [automatic weights](#automatic-weights), [fixes](#fixes), [lips that part as the jaw opens](#lips-that-part-cleanly-as-the-jaw-opens), [clips](#skeleton-clips), [check before posing](#check-before-posing), [worked example](#worked-example-a-figure-built-rigged-and-walking)
 
 ## The pose pipeline (`pose`)
 
@@ -44,7 +44,7 @@ fixed order, the same in the editor, Draft, Final, stills and exports:
 step after the pose's own entries, in their order. Names (clips, bones, morphs) are looked up in the file each frame, so a re-imported
 file keeps the pose: a name it no longer has is skipped with a warning (`scene.warnings` of a still in a Scene). A bone's name as the file
 writes it works (`"Palm2.L"`), and so does the loader's (`"Palm2L"`: it drops `.`, `:`, `/`, `[`, `]`). Nothing in a pose costs anything on
-a layer without one: that layer plays `animation` exactly as before.
+a layer without one: that layer plays its `animation` alone.
 
 ### Every number is keyable
 
@@ -88,9 +88,9 @@ traces it).
 by their common names, follow the words, added on top of the morphs and bones ([video-world3d.md](video-world3d.md#a-character-speaks-posespeech):
 the clock, `POST /api/world3d/lipsync`, the fields). The pose report's `mouth` says what the file speaks with.
 
-- **A face that carries its own viseme shapes and ARKit's** (a Character Creator head: `p_b_m_21`, `aa_02`, `w_uw_07`, …): leave
-  `morphs` out first, so its ARKit names are found by themselves, and render a still at a b, a vowel and an "oo" with each; map the
-  file's own shapes only where its still beats ARKit's. On such a head ARKit's `mouthPress` / `mouthRoll` sealed every closure checked
+- **Lips that seal on b, p and m and round on "oo"** (on a face that carries its own viseme shapes and ARKit's, such as a Character
+  Creator head: `p_b_m_21`, `aa_02`, `w_uw_07`, …): leave `morphs` out first, so its ARKit names are found by themselves, and render a
+  still at a b, a vowel and an "oo" with each; map the file's own shapes only where its still beats ARKit's. Measured on such a head: ARKit's `mouthPress` / `mouthRoll` sealed every closure checked
   (18 stills of a 21 s clip), while its own `p_b_m_21` moved the lips 5.5 mm and left a line of teeth at all 9 b, p and m checked, and
   `w_uw_07` never rounded the lips on "who".
 - **Check it** on a still at a closed lip and one at an open vowel (the voice item's start plus the word's time in the clock's
@@ -168,7 +168,7 @@ constraint: space switching) and `on`. A target is `"@id"` (a Scene object or ti
 | `type` | Fields | What it does |
 | --- | --- | --- |
 | `lookAt` | `target`, `chain` [1, up to 4: the bone and its parents share the turn], `limit` [180 degrees from the animated pose], `axis` (the bone's front in its frame; default: the model's front, `forward`, as the bone holds it at rest), `forward` [`[0, 0, 1]`, +Z of the file] | Aims the bone at the target by the shortest turn. |
-| `ik` | `target`, `pole`, `poleAngle` [deg, keyable], `minBend` / `maxBend` [deg], `limits` (`{ minBend, maxBend, top, mid, end }`), `tip`, `orient` (`true` \| `[rx, ry, rz]` \| `{ aim, up, axis, forward }`), `rot` (`[rx, ry, rz]`, keyable), `surface` (`true` \| `{ normal, clearance }`), `contact` (`"bone"` \| `"surface"`), `surfaceNormal`, `clearance` [m] | Two-bone IK: `bone` is the end (a wrist `Palm2.L`, an ankle); its parent and grandparent bend so it reaches the target, the middle joint toward `pole` rotated by `poleAngle`. `minBend` / `maxBend` prevent hyperextension and self-folding; `limits.{top,mid,end}` clamp local Euler `{ x, y, z: [min, max] }` or geodesic `{ swing, twist }` degrees. With `surface: true` / `contact: "surface"`, IK solves directly on the skinned surface. |
+| `ik` | `target`, `mid` / `top` (optional middle/root bone names; inline `.001`/`twist`/`roll` split sub-bones are skipped automatically), `twistShare` [0.55, 0–1, keyable: forearm/shin axial twist share on inline split bones], `pole`, `poleAngle` [deg, keyable], `minBend` / `maxBend` [deg], `limits` (`{ minBend, maxBend, top, mid, end }`), `tip`, `orient` (`true` \| `[rx, ry, rz]` \| `{ aim, up, axis, forward }`), `rot` (`[rx, ry, rz]`, keyable), `surface` (`true` \| `{ normal, clearance }`), `contact` (`"bone"` \| `"surface"`), `surfaceNormal`, `clearance` [m] | Two-bone IK: `bone` is the end (a wrist `Palm2.L` or Rigify `DEF-hand.R`, an ankle); `mid` and `top` (auto-skipping Rigify `.001` / `twist` split segments and sharing `twistShare` of wrist pronation onto forearm twist bones) bend so it reaches the target, the middle joint toward `pole` rotated by `poleAngle`. `minBend` / `maxBend` prevent hyperextension and self-folding; `limits.{top,mid,end}` clamp local Euler `{ x, y, z: [min, max] }` or geodesic `{ swing, twist }` degrees. With `surface: true` / `contact: "surface"`, IK solves directly on the skinned surface. |
 | `splineIk` | `bones` (root→tip list) \| `bone` + `chain` [4], `path` (2+ points/refs), `closed`, `start` / `end` [0–1], `progress` [0–1], `stretch` [bool\|0–1], `twist` [deg \| `{ start, end }`], `up`, `limit` [deg], `keepRoot` | Fits a spine, neck, tail, tentacle or cable bone chain along a smooth centripetal Catmull-Rom `path` with parallel-transport orientation. `bones` or tip `bone` + `chain`; keyable `start`, `end`, `progress`, `stretch`, `twist`. |
 | `parent` | `target`, `at`, `rot`, `orient` [true] | The bone is held by the target (a hand on a wheel), offset by `at` (metres) / `rot` (degrees). |
 | `path` | `path` (2+ points), `progress` [0–1, keyable], `closed`, `orient` [false: turn the bone's front along the path], `axis` (that front in the bone's frame; default from `forward`), `forward` [`[0, 0, 1]`] | The bone moves along a smooth curve through the points (a root along a route, a hand drawing a line). |
@@ -325,14 +325,14 @@ given at once multiply): `group` (a vertex group the graph wrote: `weightGradien
 `mesh` (a model file's mesh by name), `of` (the points a joint holds most now), `box: { min, max }` and `sphere: { at, radius }` with
 `soft` metres of fade, `near: { at, radius, inner, falloff: "smooth" | "linear" | "sharp" }` (a brush).
 
-### A head whose jaw opens
+### Lips that part cleanly as the jaw opens
 
-Weight the lips' ring by its place round the mouth, not by height: the lower half on the jaw, the upper half on the head, the corners
-shared over ±20°, and the inside of the mouth the same; cut the face's skin out round the lips with a collar of skin from the lip line
-to the cut. Put the jaw's pivot below the ear, behind and above the mouth (a `skeleton` joint `Jaw` with a child at the chin). Weights
-by height (everything under the lip line on the jaw) take the upper lip's underside with the jaw and stretch it into a sheet, and the
-face's skin left across the mouth stretches over the opening: an 18° jaw moves the lower lip about 3 cm, and any point weighted across
-the lip line spans that gap.
+On any head you rig with a `skeleton` joint `Jaw`: weight the lips' ring by its place round the mouth, not by height: the lower half on
+the jaw, the upper half on the head, the corners shared over ±20°, and the inside of the mouth the same; cut the face's skin out round
+the lips with a collar of skin from the lip line to the cut. Put the jaw's pivot below the ear, behind and above the mouth (the `Jaw`
+joint with a child at the chin). Avoid weights by height (everything under the lip line on the jaw): they take the upper lip's underside
+with the jaw and stretch it into a sheet, and the face's skin left across the mouth stretches over the opening. An 18° jaw moves the
+lower lip about 3 cm, and any point weighted across the lip line spans that gap.
 
 ### Skeleton clips
 

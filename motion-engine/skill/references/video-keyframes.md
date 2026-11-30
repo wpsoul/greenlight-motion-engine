@@ -58,7 +58,9 @@ To scale or turn about a point, set it to `"x% y%"` of the item's box (a full-fr
 
 <a id="turning-a-flat-layer-in-3d"></a>**Turning a flat layer in 3D.** Every flat layer (image, video, shape, text, HTML clip) turns in 3D
 with the static `rotateX` / `rotateY` / `rotateZ` fields and the `rotateX` / `rotateY` / `rotate` tracks alike: a static angle and the same
-angle reached by a key give the same pose, and mixing static and keyed channels never moves the layer. It turns, and the keyed `scale` /
+angle reached by a key give the same pose. **A key is added to the static angle, never in place of it:** static `rotateY` −38
+with `rotateY` keys 0 → 90 turns the layer from −38° to 52° (a model layer too). To key an absolute angle, set the static
+field to 0, or key the difference from it. It turns, and the keyed `scale` /
 `scaleX` / `scaleY` grow it, about `keyframeTransformOrigin` on the layer's own box (the drawn plate; for text, the laid-out block), while
 `panX` / `panY` / `panZ` place its centre as it rests unturned and the static `zoom` sizes it about that centre. So a card that stands up
 off a page is placed **flat**, with `keyframeTransformOrigin: "bottom"` and `rotateX` 0 → −90 keyed (or static −90): its bottom edge stays
@@ -86,12 +88,12 @@ Pick the curve by intent:
 | Full speed at once, then a long soft stop: UI panels, drawers, a camera landing | `Apple Out` — `cubic-bezier(0.32, 0.72, 0, 1)` |
 | Arrives fast, glides slowly through the middle, leaves fast | `Smooth Glide` — `cubic-bezier(0.2111, 0.7721, 0.8541, 0.112)` |
 | Jumps in, all but stops, jumps out | `Glide Easing Stop` — `cubic-bezier(0, 0.9125, 1, -0.0338)` |
-| Classic MotionFast template motion | `Natural` (punchy ease-in-out), `Slow Down` (pure decelerate), `Overshoot` (shoots past, settles slowly), `Impulse` (dips backwards before launching), `Swing` (wind-up, then a springy arrival) |
+| Classic template motion | `Natural` (punchy ease-in-out), `Slow Down` (pure decelerate), `Overshoot` (shoots past, settles slowly), `Impulse` (dips backwards before launching), `Swing` (wind-up, then a springy arrival) |
 | Constant speed: progress tracks (`motionPathT`, `camPathT`), dense per-frame data | `Linear` |
 | Step to the next key (a hard cut) | `Hold` |
 | Your own curve | `Custom` + the key's `bezier: [x1, y1, x2, y2]` (write both together, or it falls back to `Smooth`) |
 
-The `AE …` values are the After Effects-style bezier curves shared with MotionFast. AE names a curve by the side of the key it sits on, which is why `AE In (arrive)` brakes into its key and `AE Out (leave)` speeds away from the one before.
+The `AE …` values are the After Effects-style bezier curves. AE names a curve by the side of the key it sits on, which is why `AE In (arrive)` brakes into its key and `AE Out (leave)` speeds away from the one before.
 
 Aliases load and map to another name's curve (`easings.keyframe.retired`: `Power2 Out` → `Ease Out`, `Power3 Out` → `Cubic Out`, `Power4 Out` → `Power`, `Circ Out` → `Slow Down`, `Cubic Smooth` → `Natural` …). Write the names they map to.
 
@@ -132,7 +134,7 @@ A track on an item without the matching feature is a harmless no-op, and a track
 
 | Group | Tracks and units |
 | --- | --- |
-| Transform | `opacity` (**0–1** here; the static item field `opacity` is 0–100), `scale`, `scaleX`, `scaleY` (multipliers, 1 = unchanged, that MULTIPLY the item's base `zoom`/`scaleX`/`scaleY` — a squash-and-stretch is `scaleX` up while `scaleY` goes down), `rotate` (Z), `rotateX`, `rotateY` (degrees), `translateX`, `translateY`, `translateZ` (px), `xPercent`, `yPercent` (% of the canvas), `letterSpacing` (px), `clipPath` (%), `borderWidth` (px — the card border, or the outline on shape layers), `borderRadius` — or `borderRadiusTL`/`TR`/`BR`/`BL` while `borderRadiusLinked: false` — (the corner radius on every layer: px on media, the item's `borderRadiusUnit` on `rectangle` shapes; see [card framing](video-shapes.md#card-framing-on-every-visual-layer)) |
+| Transform | `opacity` (**0–1** here; the static item field `opacity` is 0–100), `scale`, `scaleX`, `scaleY` (multipliers, 1 = unchanged, that MULTIPLY the item's base `zoom`/`scaleX`/`scaleY` — a squash-and-stretch is `scaleX` up while `scaleY` goes down), `rotate` (Z), `rotateX`, `rotateY` (degrees, ADDED to the static `rotateZ` / `rotateX` / `rotateY`), `translateX`, `translateY`, `translateZ` (px, added to the place `panX` / `panY` / `panZ` give), `xPercent`, `yPercent` (% of the canvas), `letterSpacing` (px), `clipPath` (%), `borderWidth` (px — the card border, or the outline on shape layers), `borderRadius` — or `borderRadiusTL`/`TR`/`BR`/`BL` while `borderRadiusLinked: false` — (the corner radius on every layer: px on media, the item's `borderRadiusUnit` on `rectangle` shapes; see [card framing](video-shapes.md#card-framing-on-every-visual-layer)) |
 | Motion path | `motionPathT` (0–100 % progress), `motionPathOffsetX/Y/Z` (px from a live path), `motionPathPoints` (non-scalar: the path itself) — see [video-paths.md](video-paths.md#object-motion-paths-motionpath--motionpatht) |
 | Text | `textPathSpread`, `textPathSpacing`, `textPathTrimStart`, `textPathTrimEnd`, `textPathOffsetY` ([Text on Path](video-paths.md#text-on-path-textpathenabled); no-op elsewhere), `textCounterProgress` (0–100 %, [video-text.md](video-text.md)) |
 | Colour (CSS colour strings) | `color`, `backgroundColor`, `textColor` (text fill), `textBgColor` (caption bar), `textOutlineColor` (unset falls back to the text colour), `shapeFill` (a shape's background paint while its type is solid or gradient), `borderColor`. `textColor` and `shapeFill` keys may hold a CSS gradient (`linear-gradient(90deg, #fff 0%, #8b5cf6 100%)`); gradients blend stop by stop, solid↔gradient included |
@@ -149,8 +151,6 @@ These keys animate things outside the static registry, in the same `propertyKeyf
 | Track key | Animates | Notes |
 |---|---|---|
 | `fx:<eid>:<paramKey>` | An Overlay Effect numeric param, plus synthetic `mix` | `<eid>` is the effect's stable id in `item.effects`. Number params only. Running Glow / 3D Depth keep their named tracks above. See [video-effects.md](video-effects.md#glea--video-editor-layer-effects-and-overlay-effects). |
-| `mp:<paramKey>` | A **motion layer's numeric template option** (`number`/`range` field) | `<paramKey>` is the template's `fields[].key`. Which options accept a track: motionfast.md (GreenLight Dash only). |
-| `mpc:<paramKey>` | A **motion layer's colour template option** (`color` field) | Separate prefix on purpose — a colour under `mp:` is silently dropped. |
 | `gr:<key>` | A **grid layer's layout parameter** | Only the keys the current layout mode reads; see [video-grid.md](video-grid.md). |
 | `rig:<pid>:<chan>` | One **Rig (Puppet) pin's pose channel** | Offsets from the pin's rest. See [video-effects.md](video-effects.md#glea--video-editor-layer-effects-and-overlay-effects). |
 | `msk:<mid>:<chan>` | One **layer mask's** geometry channel | `x`/`y`/`w`/`h`/`rot`/`feather`/`expand`/`opacity`/`grow` are numeric; **`msk:<mid>:path` is NON-SCALAR** — its value is a JSON point list, like `shapePath`. See [Layer Mask entry](video-effects.md#layer-mask-entry). |

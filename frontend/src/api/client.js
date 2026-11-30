@@ -955,6 +955,31 @@ export const api = {
     return res.json();
   },
 
+  listCaptureTakes: (boardId) => request(`/video-editor/capture/takes?boardId=${encodeURIComponent(boardId)}`),
+  importCapture: (boardId, source) => request('/video-editor/capture/import', {
+    method: 'POST', body: JSON.stringify({ boardId, ...source }),
+  }),
+  captureImportProgress: (boardId, requestId) => request('/video-editor/capture/import-progress?' +
+    new URLSearchParams({ boardId, requestId }), { cache: 'no-store' }),
+  // Kept in Media only (an upright copy of the phone's picture, AR_<take id>.mp4); imported when laid on the timeline.
+  storeCapture: (boardId, source) => request('/video-editor/capture/store', {
+    method: 'POST', body: JSON.stringify({ boardId, ...source }),
+  }),
+  // Deep Analysis in the cloud (captureAnalyzeCloud.js): its price for this video and whether the user's key is set; nothing is sent.
+  captureAnalyzeCloudQuote: (boardId, url) => request('/video-editor/capture/analyze/cloud-quote?' + new URLSearchParams({ boardId, url }),
+    { cache: 'no-store' }),
+  // Deep Analysis's backend half (captureAnalyzeRun.js): the depth, the person's matte → the AR video's take, imported.
+  storeCaptureAnalysis: async (form) => {
+    const res = await fetch(`${API}/video-editor/capture/analyze/store`, {
+      method: 'POST', body: form, headers: await withRuntimeApiKeyHeaders({ 'X-GL-Client-Id': CLIENT_ID }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(extractErrorDetail(err.detail) || 'Deep Analysis could not be saved');
+    }
+    return res.json();
+  },
+
   // Upload
   uploadFile: async (file, boardId = null, opts = {}) => {
     const form = new FormData();
@@ -1642,6 +1667,10 @@ export const api = {
     }),
   getVideoRenderJob: (jobId) => request(`/video-render-jobs/${jobId}`),
   cancelVideoRenderJob: (jobId) => request(`/video-render-jobs/${jobId}`, { method: "DELETE" }),
+  // (away) a job waiting for the person to be away (whenAway) renders now, to its end
+  renderVideoJobNow: (jobId) => request(`/video-render-jobs/${jobId}/render-now`, { method: "POST" }),
+  // (away) { supported, idleSeconds, source, defaultMinutes, … }: whether this computer can tell when nobody uses it
+  getRenderAway: () => request(`/render/away`),
   // HTML clips (videoEditor/htmlClips.js): ensure a transparent WebM bake of an
   // .html file. Idempotent — `status: "completed"` + `result` at once when a bake of
   // this content (size, fps, at least this long) exists, else a job to poll.

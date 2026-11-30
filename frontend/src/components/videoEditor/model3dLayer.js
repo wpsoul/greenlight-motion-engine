@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { materials as makeMaterial } from './materialFactory';
 import { selectedBackend } from './videoRenderer';
+import { loadClassicThree } from './threeClassic.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { registerGltfSplatPlugin } from '../../world3d/splat/gltfSplatPlugin';
@@ -8,9 +9,8 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 // Custom-uploaded environments may be .exr; three's own loader handles both formats
 // into the same equirectangular float texture the PMREM step expects.
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { cameraProxyFromPose } from './projectCamera';
+import { applyLensShift, cameraProxyFromPose } from './projectCamera';
 import { resolveModelUrl, modelScreenTarget, isPrimitiveUrl, PRIMITIVE_DEFAULT_COLOR } from './model3dPresets';
 import { buildPrimitiveScene, loadPrimitiveFont } from './model3dPrimitives';
 import { setModelFootprint, clearModelFootprint } from './model3dFootprint';
@@ -31,7 +31,7 @@ import { createRigContactShadows } from './rigContactShadows';
 import { lowestPointY, restBox } from './model3dFloor';
 // The Mockup builder's screen fit maths, shared rather than reimplemented so a screen
 // looks identical in both features.
-import { createCanvasSurface, drawMediaToCanvas } from '../mockupGenerator/screenTexture';
+import { createCanvasSurface, drawMediaToCanvas } from '../mockupGenerator/screenCanvas';
 // Frame-exact video for screens: the same decoder lanes motion templates and layer mattes
 // use, settled by the preview pump and by every export/still (motionMediaPending).
 import { requestVideoFrame, isSupportedMotionVideo, getMotionVideoSource, videoLaneStamp } from './motionTemplates/motionVideo';
@@ -234,6 +234,8 @@ export function modelResourcesPending() {
   if (fxModulePromise && !fxModule) return true;
   // (leftovers-rig) a skeleton's weights still on their way back from the worker
   if (rigSolves.size) return true;
+  // an area light's lookup tables on their way: until they land the light is a directional stand-in
+  if (typeof areaLtc.webgl?.then === 'function' || typeof areaLtc.webgpu?.then === 'function') return true;
   if (fxModule?.modelFxPending()) return true;
   for (const a of assets.values()) if (a.status === 'loading') return true;
   for (const e of envCache.values()) if (e.status === 'loading') return true;
@@ -319,7 +321,8 @@ export function handleModelContextRestored() {
  */
 let nodePmremClass = null;
 async function makePmremGenerator(renderer) {
-  if (selectedBackend() !== 'webgpu') return new THREE.PMREMGenerator(renderer);
+  // the WebGL generator is in three's WebGL build, loaded for the WebGL engine alone (threeClassic.js)
+  if (selectedBackend() !== 'webgpu') return new (await loadClassicThree()).PMREMGenerator(renderer);
   if (!nodePmremClass) ({ PMREMGenerator: nodePmremClass } = await import('three/webgpu'));
   return new nodePmremClass(renderer);
 }
@@ -936,14 +939,25 @@ const D2R_LIGHT = Math.PI / 180;
 // tables per backend: WebGL reads them as UniformsLib entries, WebGPU from
 // RectAreaLightNode. Without them a RectAreaLight draws nothing (or throws in a node
 // build), so until the tables exist an area light stands in as a directional.
-const areaLtc = { webgl: false, webgpu: null };
+// Each backend's tables load when its first area light is made (WebGL's loader reads three's UniformsLib, which is in the WebGL
+// build: a static import of it kept that build in this chunk for a WebGPU session too).
+const areaLtc = { webgl: null, webgpu: null };
 function areaLightsReady() {
   if (selectedBackend() !== 'webgpu') {
-    if (!areaLtc.webgl) {
-      RectAreaLightUniformsLib.init();
-      areaLtc.webgl = true;
+    if (areaLtc.webgl === true) return true;
+    if (areaLtc.webgl === null) {
+      resourceStarts += 1;
+      areaLtc.webgl = import('three/examples/jsm/lights/RectAreaLightUniformsLib.js').then(({ RectAreaLightUniformsLib }) => {
+        RectAreaLightUniformsLib.init();
+        areaLtc.webgl = true;
+        // the stand-in becomes the area light at the next sync: ask for that frame, or it waits for the next change
+        notifyModelAssetLoaded();
+      }).catch((error) => {
+        console.warn('[model3d] area light tables failed to load; area lights stay directional', error);
+        areaLtc.webgl = false;
+      });
     }
-    return true;
+    return false;
   }
   if (areaLtc.webgpu === true) return true;
   if (areaLtc.webgpu === null) {
@@ -954,6 +968,7 @@ function areaLightsReady() {
     ]).then(([{ RectAreaLightNode }, { RectAreaLightTexturesLib }]) => {
       RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init());
       areaLtc.webgpu = true;
+      notifyModelAssetLoaded();
     }).catch((error) => {
       console.warn('[model3d] area light tables failed to load; area lights stay directional', error);
       areaLtc.webgpu = false;
@@ -2228,6 +2243,8 @@ export function renderPlateLayer(renderer, opts) {
     cam.layers.set(passLayer);
     cam.near = Number.isFinite(opts.near) && opts.near > 0 ? opts.near : Math.max(1, D * 0.001);
     cam.far = Number.isFinite(opts.far) && opts.far > cam.near ? opts.far : D * 20;
+    // (lensshift) the Camera layer's lens shift slides this pass's frame as it slides the layers'
+    applyLensShift(cam, proxy?.shift, W, H);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
 
@@ -2471,6 +2488,8 @@ export function renderText3dLayer(renderer, opts) {
     cam.layers.set(passLayer);
     cam.near = Number.isFinite(opts.near) && opts.near > 0 ? opts.near : Math.max(1, D * 0.001);
     cam.far = Number.isFinite(opts.far) && opts.far > cam.near ? opts.far : D * 20;
+    // (lensshift) the Camera layer's lens shift slides this pass's frame as it slides the layers'
+    applyLensShift(cam, proxy?.shift, W, H);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
 
@@ -3789,6 +3808,8 @@ export function renderRigLayer(renderer, opts) {
   // plane rather than a model's tighter default — clipped at the back it reads as a
   // hole in the set.
   cam.far = Number.isFinite(opts.far) && opts.far > cam.near ? opts.far : D * 20;
+  // (lensshift) the Camera layer's lens shift slides this pass's frame as it slides the layers'
+  applyLensShift(cam, proxy?.shift, W, H);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld(true);
 
@@ -3908,7 +3929,10 @@ function applyModelPose(entry, config, time, rig, sceneTime, placeOnFloor, chann
     },
     resolveShape: (ref, t) => {
       const found = findModelEntry(ref, instances, channels);
-      if (found?.entry) return modelBoxShape(found.entry);
+      if (found?.entry) {
+        const boneName = ref && typeof ref === 'object' && !Array.isArray(ref) ? ref.bone : null;
+        return modelBoxShape(found.entry, boneName);
+      }
       if (typeof ref === 'string' && scene && Array.isArray(scene.objects)) {
         const sid = ref.replace(/^@/, '');
         const so = scene.objects.find((o) => o && o.id === sid);
@@ -4153,6 +4177,8 @@ export function modelScreensForWorld(itemId) {
       // through the Scene's film (world3d/render/screenLayer.js)
       brightness: Number.isFinite(holder.screenSpec?.brightness) ? holder.screenSpec.brightness : null,
       filmed: holder.screenSpec?.filmed === true,
+      // (screen2) the soft halo a lens lays round it in the Scene (0: none; world3d/render/screenGlow.js)
+      glow: Number.isFinite(holder.screenSpec?.glow) ? holder.screenSpec.glow : null,
     });
   }
   return out;

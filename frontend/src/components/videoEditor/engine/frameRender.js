@@ -47,15 +47,18 @@ import { isPryzmEnabled } from '../pryzmLayer';
 import { isRegionDistortEnabled } from '../regionDistort';
 import { isRepetileEnabled } from '../repetileLayer';
 import { isCameraBaked3dPlate, isDepthPlate, isWorld3dLayer, resolveRigAt, RIG_MEDIA_TYPE, rigDrawsBackdrop } from '../rig3d';
+import { isUnboundSequence } from '../sequenceUnbound';
 import { isRigEnabled } from '../rigDeform';
 import { isRunningGlowEnabled } from '../runningGlow';
 import { getTrackMatte, worldMaskKey } from '../trackMatte';
 import { releaseIdleTransitionCaptures } from '../transitionPackageRuntime';
-import { finishWorldFrame, isWorldRig, textKeepsOwnPass, worldClaySource, worldViewShotFov } from '../world3dLayer';
+import { finishWorldFrame, getWorldSimCacheStatus, isTimeInWorldSimCache, isWorldRig, textKeepsOwnPass, worldClaySource, worldViewShotFov } from '../world3dLayer';
 import { isText3dLayer } from '../text3d';
 import { renderAdjustmentComposite as renderAdjustmentCompositeInEngine, setLayerDepthMode as setLayerDepthModeInEngine } from './adjustmentComposite';
 import { repaintAnimatedBackground } from './background';
-import { poseEngineCamera } from './camera';
+import { cameraForChannel, poseEngineCamera } from './camera';
+import { aimChannelStack } from './channelStates';
+import { behindGateFor } from './behindDepthPass';
 import { prePoseWorldModels, renderChannel as renderChannelInEngine } from './channelRender';
 import { getChannelsBottomToTop, isClipMaskItem, orderChannelsForComposite, resolveActiveIndex, resolveGlassLayer } from './compositeHelpers';
 import { clamp01, needsLayerMaskPass } from './layerHelpers';
@@ -69,6 +72,10 @@ import { PHONE_LOOK_AHEAD_S, phoneMode } from './phoneMode';
 import { lookAheadPictures, sweepPhonePlates, sweepPhoneSequences, trimPhonePictures } from './phoneMedia';
 import { getImageTexture } from './mediaTextures';
 import { prepareWorldLayerFx, restoreWorldLayerFx } from './worldLayerFx';
+import { beginMediaFrame } from '../frameCache.js';
+
+const _neutralEye = new THREE.Vector3();
+const _posedEye = new THREE.Vector3();
 
 export function renderFrame(engine, env) {
   const renderer = engine.renderer;
@@ -84,6 +91,8 @@ export function renderFrame(engine, env) {
   htmlLiveBeginFrame();
   perfRegistry.rendered += 1;
   engine.passFrame += 1;
+  // The picture caches (vectorMedia / imagePlate / videoPlate) never evict what this frame or the last one drew.
+  beginMediaFrame();
   sweepPassPoolInEngine(engine);
   if (engine.idleSweepTimer) clearTimeout(engine.idleSweepTimer);
   engine.idleSweepTimer = setTimeout(() => {
@@ -165,6 +174,19 @@ export function renderFrame(engine, env) {
   poseEngineCamera(engine, {
     channels: env.channels, clipsMap: env.clipsMap, layoutFor: (ch) => env.layoutMap.get(ch.id), time: engine.currentTime, worldActive: engine.worldActive,
   });
+  // (enginefix) Each channel's 0.1 px stack step centred on the eye of the camera that films it (channelStates.js
+  // aimChannelStack): the posed camera for every channel it films, the neutral one for a camera-locked channel. With no
+  // camera pose every eye is the neutral one and the stack is exactly what it was.
+  const stackPosed = engine.cameraPose && !engine.worldActive ? engine.posedCamera : null;
+  const neutralEye = camera.getWorldPosition(_neutralEye);
+  const posedEye = stackPosed ? stackPosed.getWorldPosition(_posedEye) : null;
+  let stackAimed = false;
+  for (const channel of env.channels) {
+    const cs = engine.channelStates.get(channel.id);
+    if (!cs) continue;
+    if (aimChannelStack(cs, posedEye && cameraForChannel(channel, stackPosed, camera) === stackPosed ? posedEye : neutralEye)) stackAimed = true;
+  }
+  engine.stackEye = stackAimed ? posedEye : null;
   engine.sequenceFrameStamp += 1;
   engine.preTransitionFxUsed.clear();
   engine.preTransitionFxItemIds.clear();
@@ -179,6 +201,16 @@ export function renderFrame(engine, env) {
     // shared shadow map (channelRender.prePoseWorldModels).
     prePoseWorldModels(engine, env, engine.currentTime);
     for (const channel of env.channels) renderChannelInEngine(engine, env, channel, engine.currentTime);
+    // (enginefix) A plate the 3D pass, a particle solver or a real-3D grid already filmed through the camera is composited
+    // through the NEUTRAL camera (adjustmentComposite.js cameraForCompositePlate): its stack is centred there.
+    if (stackAimed) {
+      for (const channel of env.channels) {
+        const cs = engine.channelStates.get(channel.id);
+        const mesh = cs && (cs.currMesh?.visible ? cs.currMesh : cs.prevMesh);
+        const u = mesh?.visible ? mesh.userData : null;
+        if (u && (u.cameraBaked3d || u.particlePlate || u.gridWorldPos)) aimChannelStack(cs, neutralEye);
+      }
+    }
     // A Scene frame with 3D Text in it is posed and drawn now, with the letters every channel laid out (world3dLayer.js).
     if (engine.worldTakesText) finishWorldFrame(engine);
   } finally {
@@ -458,9 +490,12 @@ export function renderFrame(engine, env) {
     // is for. The container's private scene is borrowed under a group posed at
     // the grid's resolved transform; renderSequenceFrame keeps posing the
     // member meshes every frame, so a sphere or a Z run is walkable live.
+    // An unbound sequence is shown the same way (sequenceUnbound.js): its plate is screen-aligned too, and its nested
+    // layers stand in this level's space.
     const liveGrids = new Set();
     for (const l of layers) {
-      if (env.clipsMap.get(l.item?.clipId)?.mediaType !== 'grid') continue;
+      const lClip = env.clipsMap.get(l.item?.clipId);
+      if (lClip?.mediaType !== 'grid' && !isUnboundSequence(lClip, l.item)) continue;
       const st = engine.sequenceStates.get(l.itemId);
       if (!st || !worldScene) continue;
       liveGrids.add(l.itemId);
@@ -835,10 +870,13 @@ export function renderFrame(engine, env) {
       && layerItems.get(srcEntry.channelId)?.id === matte.sourceId;
     // (octane2) a world matte reads the 3D Scene's masks of some of its objects (world3dLayer.js); the Scene stays in the picture
     const worldMask = worldMaskKey(matte);
+    // (behind) a BEHIND matte with distances on an Unbound sequence that rendered its depth: cut per pixel (behindDepthPass.js)
+    const gate = srcActive && !worldMask ? behindGateFor(engine, item, env.clipsMap.get(item.clipId), matte, srcEntry, tNow) : null;
     trackMatteLayers.set(channelId, {
       mode: matte.mode,
       sourceChannelId: srcActive ? srcEntry.channelId : null,
       ...(worldMask ? { worldMask } : {}),
+      ...(gate ? { gate } : {}),
     });
     if (srcActive && !worldMask) matteSourceChannels.set(srcEntry.channelId, matte.sourceId);
   }
@@ -901,7 +939,11 @@ export function renderFrame(engine, env) {
     // A real-3D grid's plate must be composited through the neutral lens (the
     // camera already filmed its cells), which only the multi-pass path can do
     // per channel — the single pass films the whole scene with ONE camera.
-    if (!hasGridPlate && channel.items.some((it) => env.clipsMap.get(it.clipId)?.mediaType === 'grid')) {
+    // An unbound sequence's plate is the same kind (sequenceUnbound.js).
+    if (!hasGridPlate && channel.items.some((it) => {
+      const c = env.clipsMap.get(it.clipId);
+      return c?.mediaType === 'grid' || isUnboundSequence(c, it);
+    })) {
       hasGridPlate = true;
     }
     // A particle plate likewise: renderParticleLayer has already filmed the box
@@ -962,7 +1004,8 @@ export function renderFrame(engine, env) {
           const u = mesh?.userData;
           return !mesh?.visible || u?.gridWorldPos || u?.cameraBaked3d || u?.particlePlate ? null : layerQuad(mesh);
         };
-        orderChannelsForComposite(stack, new Map(), depthOf, planeOf, quadOf, passCam.getWorldPosition(new THREE.Vector3()))
+        orderChannelsForComposite(stack, new Map(), depthOf, planeOf, quadOf, passCam.getWorldPosition(new THREE.Vector3()),
+          null, null, engine.stackEye)
           .forEach((c, k) => { engine.channelStates.get(c.id).group.renderOrder = k + 1; });
         engine.planeOrderApplied = true;
       } else if (engine.planeOrderApplied) {
@@ -986,7 +1029,8 @@ export function renderFrame(engine, env) {
   {
     const rc = engine.renderCache;
     const rcs = engine.rcSample;
-    if (rc && engine.isPlaying && !engine.exporting && !engine.rcDrewCache) {
+    const simOwned = isTimeInWorldSimCache(engine.currentTime) || !!getWorldSimCacheStatus()?.baking;
+    if (rc && engine.isPlaying && !engine.exporting && !engine.rcDrewCache && !simOwned) {
       const gap = rcs.lastPaint ? afterRender - rcs.lastPaint : 0;
       // A gap over a second is a hidden tab or a stall, not a frame.
       if (rcs.lastPaint && gap < 1000 && afterRender >= rcs.warmUntil) {

@@ -63,7 +63,7 @@ Any field you omit is filled with the default below, so a caption item only need
 | `textWidthUnit` | `"pct"` | `"pct"` uses `textWidthPct`; `"px"` uses `textWidthPx`. |
 | `textWidthPct` | `86` | Text box width as % of the **composition width** (5–100). The box is the wrap width and the left/right-align margin. |
 | `textWidthPx` | `null` | Text box width in composition pixels (40–20000), used only in `"px"` mode. |
-| `textNoWrap` | `false` | `true` = white-space nowrap: never auto-wrap, only explicit `\n` line breaks start a new line. The box width is ignored. Overflowing text is NOT clipped — the layer's texture grows to the content (up to 4× the composition width), so a zoom-out or a camera/pan move can travel across a long single line. |
+| `textNoWrap` | `false` | `true` = white-space nowrap: never auto-wrap, only explicit `\n` line breaks start a new line. The box width is ignored: `textWidthPx` / `textWidthPct` do nothing, and `textAlign` aligns to the default box (86 % of the composition width, centred on the layer), so a `"left"` line starts 7 % of the frame's width in from the layer frame's left edge; place it with `panX`. Overflowing text is NOT clipped — the layer's texture grows to the content (up to 4× the composition width), so a zoom-out or a camera/pan move can travel across a long single line. |
 | `textWrapAnywhere` | `false` | `true` = a line may break between any two characters (mid-word) to fit the box. Ignored with `textNoWrap`. |
 | `panX` | `0` | **Horizontal position**, % of the frame WIDTH from center (±50 = the frame edge; no limit, beyond that is off-frame). + = right. |
 | `panY` | `0` | **Vertical position**, % of the frame HEIGHT from center (±50 = the frame edge; no limit). **+ = down**, − = up. Bottom caption ≈ **`panY: 35`** (≈ `38` sits lower). |
@@ -301,7 +301,7 @@ Orders {{{COUNTER:0-2,480; style=roll; duration=2.5; easing=expo_out}}} in {{{TI
 Any {{{CYCLE:model|bot|agent; style=morph; leave=mask}}}
 ```
 
-**Retype** (`style=retype`, MotionFast's Prompt Typewriter as a style):
+**Retype** (`style=retype`, the Prompt Typewriter template as a style):
 - The first line's words slide in, in their tints.
 - A caret grows at its left; a ray of light reaches ahead while the caret sweeps the line away on an eased curve.
 - The caret carries the next line back, typing; it blinks once the line is typed.

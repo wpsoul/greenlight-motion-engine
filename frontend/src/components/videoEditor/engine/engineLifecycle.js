@@ -11,6 +11,7 @@ import { disposeAutoFillCropTargets } from '../autofillField';
 import { releaseMotionMedia } from '../motionTemplates';
 import { notePerfRenderer } from '../perfRegistry.js';
 import { disposeRigCropTargets } from '../rigDeform';
+import { disposeBehindGatePass } from './behindDepthPass';
 import { disposeChannelStates, resizeChannelStates } from './channelStates';
 import { disposeCompositePipeline, flipAdjustmentGeoV, buildCompositePipeline } from './compositePipeline';
 import { clearVideoDepthTextures } from './depthSource';
@@ -125,6 +126,7 @@ export function releaseEngineResources(engine) {
     engine.matteClipMaterial = null;
     engine.layerMaskPass?.material?.dispose();
     engine.layerMaskPass = null;
+    disposeBehindGatePass(engine);
     try {
       const ck = engine.chromaKeyPass;
       if (ck) { for (const m of Object.values(ck.mats || {})) m?.dispose?.(); ck.mesh?.geometry?.dispose?.(); }

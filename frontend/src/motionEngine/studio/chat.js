@@ -490,5 +490,8 @@ export function install(STUDIO, opts = {}) {
       apply();
     },
     compact: () => compact,   // the mobile editor (up to 900 px), or the whole-window studio
+    isFull: () => !!S.full,
+    canExpand: () => typeof S.onExpand === 'function',
+    requestExpand: (wantFull, quiet = true) => { if (S.onExpand) S.onExpand(!!wantFull, !!quiet); },
   };
 }

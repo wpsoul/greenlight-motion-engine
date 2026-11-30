@@ -258,6 +258,15 @@ export async function createMotionEngine({ canvas, backend = null } = {}) {
     get isPlaying() { return s.isPlaying; },
     get duration() { return wired?.h.getTotalDuration() || 0; },
     get error() { return s.rendererError; },
+    // A WebGL context lost and not given back draws nothing, with no error anywhere (mirrors Player.jsx).
+    isRendererLost() {
+      try {
+        const ctx = engine.renderer?.getContext?.();
+        return typeof ctx?.isContextLost === 'function' && ctx.isContextLost();
+      } catch {
+        return false;
+      }
+    },
     captureFrameAtTime: (time, opts) => wired.h.captureFrameAtTimeImpl
       ? wired.h.captureFrameAtTimeImpl(time, opts) : Promise.reject(new Error('not ready')),
     exportVideo: (...args) => wired.h.exportVideoImpl(...args),

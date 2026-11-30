@@ -31,31 +31,6 @@ only for mistakes.${host === 'cli' ? `
 What a script can't say (a custom GLSL shader on a shape or the background, words dipping under a surface with a track
 matte, masks, particles, 3D) goes on from \`project.json\`: SKILL.md, "Beyond the script".` : ''}
 
-\`\`\`json
-{
-  "title": "Bean There — opening day",
-  "format": "16:9",
-  "style": { "background": "linear-gradient(160deg, #2b1a12, #0e0806)", "colors": { "text": "#f6efe7", "accent": "#d9a066", "muted": "#b8a594" } },
-  "scenes": [
-    { "name": "Hook", "duration": 2.6, "camera": "push-in",
-      "elements": [
-        { "type": "text", "text": "Bean There", "role": "headline", "textAnimation": "glide-text" },
-        { "type": "line", "at": [-180, 92], "to": [180, 92], "start": 0.7 },
-        { "type": "text", "text": "Coffee worth the detour", "role": "subhead", "at": [0, 150], "start": 0.9, "enter": "glide-soft-entry", "direction": "up" } ] },
-    { "name": "Offer", "duration": 2.4, "transition": "Camera Whip", "camera": "drift-left",
-      "elements": [
-        { "type": "pill", "w": 560, "h": 116, "color": "accent", "start": 0.15 },
-        { "type": "text", "text": "Opening day: 2 for 1", "role": "body", "color": "#1b120d", "start": 0.3, "enter": "pop-overshoot" } ] },
-    { "name": "Close", "duration": 2.4, "transition": "Gradient Glow Stack", "background": { "shader": "silk", "look": "sunset" },
-      "camera": { "move": "cm-quiet-push", "dof": { "focus": "street", "aperture": 50 } },
-      "elements": [
-        { "type": "circle", "w": 420, "color": "#fff3e0", "opacity": 0.3, "at": [330, -60], "z": -700 },
-        { "id": "street", "type": "text", "text": "12 Elm Street", "role": "headline", "textAnimation": "word-swing" },
-        { "type": "text", "text": "OPEN 7 – 7", "role": "label", "at": [0, 130], "start": 0.8, "letterSpacing": 6 } ] }
-  ]
-}
-\`\`\`
-
 - **format** ${Object.keys(FORMATS).join(' · ')} (${Object.entries(FORMATS).map(([k, [w, h]]) => `${k} = ${w}×${h}`).join(', ')}). Sizes and positions are in those pixels.
 - **style**: \`background\`, \`colors\` { text, accent, muted }, \`font\`: ${host === 'chat'
     ? 'a Google Fonts family (the page loads it from Google Fonts)'
@@ -189,6 +164,9 @@ in a 3D Scene here (big scenes with meshes and textures belong in GreenLight Das
 
 ${intro}
 \`scenes\` become optional: 2D titles over the world, see-through unless a scene sets its own \`background\`.
+
+The example below is for the structure and the syntax only, not a guide for the 3D: what the scene shows (its objects,
+materials, light and camera) comes from the brief and the video skill.
 
 \`\`\`json
 { "format": "16:9", "title": "Éclat", "world": {

@@ -36,6 +36,7 @@ import colorCss from './color.css?inline';
 import focusCss from './focus.css?inline';
 import chatCss from './chat.css?inline';
 import cameraCss from './camera.css?inline';
+import expandViewCss from './expandView.css?inline';
 import * as sketch from '../../components/sketch/sketchEngine.js';
 import { zipStore } from '../reviewNotes.js';
 import { setServerFiles } from '../assets';
@@ -50,6 +51,7 @@ import { install as chatLayout, whiten } from './chat.js';
 import { install as timelineZoom } from './timelineZoom.js';
 import { install as worldSwitch } from './worldSwitch.js';
 import { install as camera } from './camera.js';
+import { install as expandView } from './expandView.js';
 import { appChannelOrder } from '../rowOrder';
 
 const SORT_CARET = '<svg class="ve-nav-sort-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
@@ -92,7 +94,7 @@ ${key('Hide · Crop · Range', kbd('X', 'C', 'G'))}
 }
 
 let mounted = false;
-export function mountStudio(el, { project, sources, strips, parts, config, assets = null, serverFiles = false, chat = null, camera: cameraOption = false } = {}) {
+export function mountStudio(el, { project, sources, strips, parts, config, assets = null, serverFiles = false, chat = null, camera: cameraOption = false, expandView: expandViewOption = true } = {}) {
   if (!el) throw new Error('GreenLightMotion.mountStudio needs an element');
   if (mounted) throw new Error('GreenLightMotion.mountStudio: one studio per page');
   if (serverFiles) setServerFiles();
@@ -127,7 +129,7 @@ export function mountStudio(el, { project, sources, strips, parts, config, asset
   if (!document.querySelector('style[data-greenlight-studio]')) {
     const style = document.createElement('style');
     style.setAttribute('data-greenlight-studio', '');
-    const css = [labCss, notesCss, reviewCss, highlightCss, navigatorCss, colorCss, focusCss, ...(cameraOption ? [cameraCss] : [])].join('\n');
+    const css = [labCss, notesCss, reviewCss, highlightCss, navigatorCss, colorCss, focusCss, ...(expandViewOption ? [expandViewCss] : []), ...(cameraOption ? [cameraCss] : [])].join('\n');
     style.textContent = chat ? whiten(css) : css;
     document.head.append(style);
   }
@@ -154,5 +156,6 @@ export function mountStudio(el, { project, sources, strips, parts, config, asset
   if (chat) STUDIO.chat = chatLayout(STUDIO, chat);
   // (chatswitch) a film with a 3D Scene: the preview's Draft 3D | Final 3D in the player bar, starting in Draft (nothing at all for a 2D film)
   worldSwitch(STUDIO);
+  if (expandViewOption) STUDIO.expandView = expandView(STUDIO);
   return STUDIO;
 }

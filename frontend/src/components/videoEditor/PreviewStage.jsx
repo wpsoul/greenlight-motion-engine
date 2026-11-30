@@ -189,7 +189,28 @@ export function PreviewZoomControls({ videoWidth }) {
   const percent = Math.round(view.scale * 100);
   const atOneToOne = Math.abs(view.scale - oneToOne) < 0.005;
 
+  const isIdentity = Math.abs(view.scale - 1) < 1e-4 && Math.abs(view.x) < 0.5 && Math.abs(view.y) < 0.5;
+
   return (
+    <>
+      {!gesturesDisabled && !isIdentity && (
+        <button
+          type="button"
+          className="ve-mobile-zoom-reset"
+          onClick={resetView}
+          title="Fit to window, 100%"
+          aria-label="Reset preview zoom"
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="22" y1="12" x2="18" y2="12" />
+            <line x1="6" y1="12" x2="2" y2="12" />
+            <line x1="12" y1="6" x2="12" y2="2" />
+            <line x1="12" y1="22" x2="12" y2="18" />
+          </svg>
+          <span>{percent}%</span>
+        </button>
+      )}
     <div className={`ve-zoom-controls${gesturesDisabled ? ' disabled' : ''}`} ref={menuRef}>
       <button
         type="button"
@@ -271,5 +292,6 @@ export function PreviewZoomControls({ videoWidth }) {
         </div>
       )}
     </div>
+    </>
   );
 }

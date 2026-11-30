@@ -33,11 +33,14 @@
 // reads it so selection geometry matches what was drawn.
 
 import { isVectorMediaUrl, getVectorMediaSize, subscribeVectorMedia } from './vectorMedia';
+import { createFrameCache } from './frameCache.js';
 
 const MAX_CACHE = 96;
 
-// url -> { status: 'loading' | 'ready' | 'failed', width, height }
-const sizeCache = new Map();
+// url -> { status: 'loading' | 'ready' | 'failed', width, height }. Never evicts a size the frame being drawn (or the
+// last one) used (frameCache.js): past 96 distinct pictures in one frame the old first-in-first-out cap evicted a size
+// the same frame needed next, and every picture drew blown up on the frame-sized plate while it re-decoded forever.
+const sizeCache = createFrameCache(MAX_CACHE);
 const listeners = new Set();
 
 function notifyReady() {
@@ -64,13 +67,6 @@ export function subscribeImagePlate(listener) {
   };
 }
 
-function evict() {
-  while (sizeCache.size > MAX_CACHE) {
-    const oldest = sizeCache.keys().next().value;
-    sizeCache.delete(oldest);
-  }
-}
-
 /**
  * Intrinsic size of a raster url, or null while it is still decoding (or failed).
  *
@@ -84,7 +80,6 @@ function getRasterSize(url) {
   if (!entry) {
     entry = { status: 'loading', width: 0, height: 0 };
     sizeCache.set(url, entry);
-    evict();
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -152,4 +147,9 @@ export function preloadImagePlate(url, timeoutMs = 10000) {
     const off = subscribeImagePlate(() => { if (entry.status !== 'loading') finish(); });
     const timer = setTimeout(finish, timeoutMs);
   });
+}
+
+/** Cache counts, for measurements: sizes kept, how many the last two frames used. */
+export function imagePlateStats() {
+  return { entries: sizeCache.size, inUse: sizeCache.inUse() };
 }

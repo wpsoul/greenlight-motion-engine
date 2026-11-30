@@ -221,7 +221,7 @@ def patch(fn, who, note, lo=0.0, hi=1e9, lo_f=None, hi_f=None, allow_overlap=Fal
 
 # ── renders ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def engine():
-    """the app's render engine ("webgl" or "webgpu", GET /api/video-editor/engine); headless renders default to webgl"""
+    """the app's render engine ("webgl" or "webgpu", GET /api/video-editor/engine); headless renders that name none use it"""
     try:
         return (call("GET", "/api/video-editor/engine") or {}).get("engine") or "webgl"
     except Exception:

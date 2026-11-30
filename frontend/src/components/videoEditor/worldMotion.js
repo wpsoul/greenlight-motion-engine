@@ -67,7 +67,10 @@ export function sceneMovesBetween(scene, t0, t1, { runtime = null, sampleTrack =
     // (mblur2) a rigged object's pose (its clips, keys and targets: modelPose.js poseMayMove, handed in by the export) bends the mesh
     if (o.skeleton && o.pose && poseMoves?.(o.pose, t0, t1)) return true;
     if (o.rigid && !(o.rigid.fixed)) bodies = true;
-    if (o.track || o.bent || o.remade || o.grains || o.flock) baked = true;
+    if (o.track || o.bent || o.remade || o.grains || o.flock) {
+      const clock = o.grains?.anim || (o.remade && o.surfaceAnim) || scene.anim;
+      if (clock && t1 > 0 && t0 < (clock.frames - 1) / clock.fps) baked = true;
+    }
   }
   // a sim moves while its clip runs (a recipe without its own clip may run the whole shot)
   for (const s of scene.sims || []) {
@@ -76,10 +79,6 @@ export function sceneMovesBetween(scene, t0, t1, { runtime = null, sampleTrack =
     if (t1 > start && t0 < (dur > 0 ? start + dur : Infinity)) return true;
   }
   if (scene.volumes?.length) return true;
-  if (baked && scene.anim) {
-    const end = (Math.max(1, Number(scene.anim.frames) || 1) - 1) / Math.max(1, Number(scene.anim.fps) || 24);
-    if (t1 <= 0 || t0 >= end) baked = false;
-  } else baked = false;
   // (mblur5) a texture graph keyed by its own `keys` or alive in time (the animated presets: a sweep, a pulse): the built world says whether
   // its maps change (WorldRenderer.movesBetween); a still graph does not move the frame
   const graphs = Object.values(scene.materials || {}).some((m) => m && typeof m === 'object' && m.graph && typeof m.graph === 'object');

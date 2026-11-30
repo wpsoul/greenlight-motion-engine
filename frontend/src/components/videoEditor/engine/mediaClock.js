@@ -20,6 +20,7 @@ import { isContainerClip, SEQUENCE_MAX_DEPTH } from '../types';
 import { ensureSequenceState, syncChannelStates } from './channelStates';
 import { resolveActiveIndex } from './compositeHelpers';
 import { calculateVideoTime } from './layerHelpers';
+import { unwrapVideoSourceTime } from '../videoLoop';
 import { ensureVideoFrameLoop as ensureVideoFrameLoopInEngine, getClipPlaybackUrl, normalizeUrl, queueTextureDisposal as queueTextureDisposalInEngine, recordPresentedMediaTime as recordPresentedMediaTimeInEngine } from './mediaTextures';
 import { mediaActivation, PREVIEW_TIER } from './previewMedia';
 import { JUMP_HOLD, SEEKED_FRAME_GRACE_MS, mapSourceToTimeline } from './mediaHelpers';
@@ -548,7 +549,7 @@ export async function visitVideosAtTime(engine, chs, cmap, layoutFor, states, ti
     if (clip.mediaType !== 'video') continue;
     const useVideoA = activeIndex % 2 === 0;
     const activeVideo = useVideoA ? cs.videos.a : cs.videos.b;
-    pending.push(visit(activeVideo, clip, calculateVideoTime(item, layerTimeInClip), instanceKeyOf(item)));
+    pending.push(visit(activeVideo, clip, calculateVideoTime(item, layerTimeInClip, clip), instanceKeyOf(item)));
 
     // the outgoing clip of a cross transition
     if (inOverlap) {
@@ -558,7 +559,7 @@ export async function visitVideosAtTime(engine, chs, cmap, layoutFor, states, ti
       if (prevClip?.mediaType === 'video') {
         const prevTimeInClip = Math.max(0, Math.min(prevLayout.duration, time - prevLayout.startTime));
         const previousVideo = useVideoA ? cs.videos.b : cs.videos.a;
-        pending.push(visit(previousVideo, prevClip, calculateVideoTime(prevItem, prevTimeInClip), instanceKeyOf(prevItem)));
+        pending.push(visit(previousVideo, prevClip, calculateVideoTime(prevItem, prevTimeInClip, prevClip), instanceKeyOf(prevItem)));
       }
     }
   }
@@ -668,12 +669,16 @@ export function resolvePlaybackClockTime(engine, env) {
     const nextItem = channel.items[activeIndex + 1];
 
     const sourceDuration = Math.max(0.001, item.trimEnd - item.trimStart);
+    // a looping video (videoLoop.js) plays one lap of its file over and over (video.loop): its time, on the lap the clock is on
+    const mediaTime = item.videoLoop === true
+      ? unwrapVideoSourceTime(item, clip, activeVideo.currentTime, calculateVideoTime(item, Math.max(0, engine.currentTime - itemLayout.startTime)))
+      : activeVideo.currentTime;
     const atClipBoundary =
       activeVideo.ended ||
-      (nextItem && activeVideo.currentTime >= item.trimEnd - 0.04);
+      (nextItem && mediaTime >= item.trimEnd - 0.04);
     if (atClipBoundary) return null;
 
-    const normalizedSource = Math.max(0, Math.min(1, (activeVideo.currentTime - item.trimStart) / sourceDuration));
+    const normalizedSource = Math.max(0, Math.min(1, (mediaTime - item.trimStart) / sourceDuration));
     const normalizedTimeline = mapSourceToTimeline(item.speedPoints, normalizedSource);
     return itemLayout.startTime + normalizedTimeline * itemLayout.duration;
   }
@@ -701,7 +706,7 @@ export function isJumpHoldLanded(engine, env) {
     // readyState 2 (the landed frame is decoded) is all a PAUSED buffer reports
     // after a seek.
     if (!owner?.src || owner.seeking || owner.readyState < 2 || engine.pendingSeek.has(owner)) return false;
-    const want = calculateVideoTime(item, Math.max(0, t - layout[idx].startTime));
+    const want = calculateVideoTime(item, Math.max(0, t - layout[idx].startTime), env.clipsMap.get(item.clipId));
     if (Math.abs(owner.currentTime - want) > 0.45) return false;
   }
   return true;

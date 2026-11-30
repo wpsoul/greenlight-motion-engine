@@ -161,6 +161,7 @@ export function engineInitialValues() {
     exporting: false,
     background: null,
     cameraPose: null,
+    cameraPoseTime: 0,
     channelStates: new Map(),
     worldView: null,
     worldActive: false,

@@ -74,10 +74,19 @@ export { KEYFRAME_PRESETS, KFP_DEFAULT_LENGTH, kfpVariants, resolvePresetVariant
     const q = [...B.TEXT_PRESETS, ...B.CLASSIC_PRESETS].find((v) => v.id === p.id);
     runs.push([`text:${p.id}`, A.presetPatch(item, p, { clipSec: 4, fontPx: 96, mode: 'replace' }), B.presetPatch(item, q, { clipSec: 4, fontPx: 96, mode: 'replace' })]);
   }
-  // a whole scene script (the guide's own example), converted by this bundle and by one with the full app code
+  // a whole scene script, converted by this bundle and by one with the full app code (the guide carries no example film since
+  // 2026-11-28: the owner, "agent should decide by itself based on video skill and not based on static example")
   const S = await import(pathToFileURL(OUT).href);
   const F = await import(pathToFileURL(tmp('full-script.mjs', (await build(opts(MAIN, []))).outputFiles[0].text)).href);
-  const example = JSON.parse(S.scriptFormatGuide('cli').match(/```json\n([\s\S]*?)\n```/)[1]);
+  const example = { title: 'Parity', format: '16:9', style: { background: '#101418', colors: { text: '#f2f4f5', accent: '#5aa9e6', muted: '#9aa4ab' } },
+    scenes: [
+      { name: 'One', duration: 2.4, camera: 'push-in', elements: [{ type: 'text', text: 'First words', role: 'headline', textAnimation: 'glide-text' },
+        { type: 'line', at: [-180, 92], to: [180, 92], start: 0.7 }, { type: 'text', text: 'A second line', role: 'subhead', at: [0, 150], start: 0.9, enter: 'glide-soft-entry', direction: 'up' }] },
+      { name: 'Two', duration: 2.2, transition: 'Camera Whip', elements: [{ type: 'pill', w: 560, h: 116, color: 'accent', start: 0.15 },
+        { type: 'text', text: 'The middle', role: 'body', color: '#0d1114', start: 0.3, enter: 'pop-overshoot' }] },
+      { name: 'Three', duration: 2.2, transition: 'Gradient Glow Stack', background: { shader: 'silk', look: 'sunset' }, camera: { move: 'cm-quiet-push', dof: { focus: 'last', aperture: 50 } },
+        elements: [{ type: 'circle', w: 420, color: '#ffffff', opacity: 0.3, at: [330, -60], z: -700 }, { id: 'last', type: 'text', text: 'Last words', role: 'headline', textAnimation: 'word-swing' }] },
+    ] };
   runs.push(['script:guide example', S.compileScript(example, null, new Map()), F.compileScript(example, null, new Map())]);
   const differ = runs.filter(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b)).map(([k]) => k);
   console.log(`check: ${runs.length} preset applications and scripts, ${differ.length} differ${differ.length ? `: ${differ.slice(0, 8).join(', ')}` : ''}`);

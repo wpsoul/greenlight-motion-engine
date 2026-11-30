@@ -48,8 +48,8 @@ const FIELDS = [
   'imageTextureCache', 'imageTextureLoads', 'videoTextureCache', 'canvasTextureCache', 'pendingSeek', 'awaitingFreshFrame',
   'preparedVideoTexturePrime', 'videoFrameReady', 'rvfcLoop', 'presentedMediaTime', 'uploadedMediaTime', 'pendingDisposal',
   'isPlaying',
-  // this frame's project camera pose (./camera.js)
-  'cameraPose',
+  // this frame's project camera pose and the timeline time it was read at (./camera.js)
+  'cameraPose', 'cameraPoseTime',
   // the lazily loaded 3D model / rig and particle runtimes (./modules3d.js)
   'model3d', 'model3dLoading', 'model3dModule', 'particle', 'particleModule',
   // transitions (./transitions.js): whether an export drives the media, the WebKit jump hold, videos being primed,
@@ -73,6 +73,8 @@ const FIELDS = [
   'worldGrids', 'worldFxPlates', 'mockupFramePass', 'mockupChassis', 'mockupDensity', 'adaptiveRaster', 'rasterSupersample',
   // Mockup Frame's first-render values (set once by the Player), and the layer stages' passes (./layerStages.js)
   'mockupEnv', 'layerMaskCut', 'layerMaskPass', 'rigPass',
+  // a BEHIND matte cut per pixel: its pass, built on first use (./behindDepthPass.js)
+  'behindGatePass',
   // the motion passes (./motionPasses.js)
   'motionBlurModule', 'motionBlurPipeline', 'outputTarget',
   // ./effectChain.js

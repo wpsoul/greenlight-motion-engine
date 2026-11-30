@@ -19,7 +19,7 @@
 //
 // No timers live here: draining is always caller-driven, which keeps the local
 // template determinism check (localTemplates.js) stable.
-import { ClipSource, ClipDecoder } from '../webcodecsClipDecoder';
+import { ClipSource, ClipDecoder } from '../webcodecsClipDecoder.js';
 
 const VIDEO_EXT_RE = /\.(mp4|m4v|mov|webm|mkv|avi|flv|wmv|ogv|mpg|mpeg|3gp)(\?|#|$)/i;
 const SUPPORTED_EXT_RE = /\.(mp4|m4v|mov)(\?|#|$)/i;
@@ -143,8 +143,8 @@ export function getMotionVideoSource(url) {
             entry.loaded = true;
             entry.width = source.width;
             entry.height = source.height;
-            const last = source.samples[source.samples.length - 1];
-            entry.duration = last ? (last.ts + (last.dur || 0)) / 1e6 : 0;
+            // B-frames can finish decoding before the end of presentation. Loop at the visible end.
+            entry.duration = source.presentationDurationUs / 1e6;
           } else {
             entry.failed = true;
             entry.reason = source.error || 'decode unavailable';

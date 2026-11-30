@@ -10,6 +10,7 @@ import {
   encodeShapePathValue,
   roundKeyPosition,
 } from './shapePath.js';
+import { sanitizeMatteDepth } from './behindDepth.js';
 
 /*
  * Layer Mask — one or more animatable vector masks that cut a layer's OWN pixels.
@@ -102,7 +103,9 @@ export const MASK_MODES = ['add', 'subtract', 'intersect', 'difference'];
  * matte's frame 0, so a mask on a trimmed / speed-ramped clip still lands on
  * the right frame. Expand and Grow do not apply to a matte (they are offsets of
  * a contour, and a matte has no contour); Feather, Invert, Opacity and the
- * mode fold all work exactly as they do for a path.
+ * mode fold all work exactly as they do for a path. A BEHIND matte
+ * (captureEditor.js setBehind) may add { dist, pxPerM }: its object's distance
+ * per frame and the take's px to a metre (behindDepth.js).
  */
 export const MASK_KIND_MATTE = 'matte';
 
@@ -122,6 +125,8 @@ export function sanitizeMaskMatte(raw) {
     fps: pos(raw.fps, 30),
     frames: Math.round(pos(raw.frames, 1)),
     t0: Number.isFinite(Number(raw.t0)) ? Number(raw.t0) : 0,
+    // (behind) a BEHIND matte's object distance per frame and the take's px to a metre (behindDepth.js)
+    ...sanitizeMatteDepth(raw),
   };
 }
 

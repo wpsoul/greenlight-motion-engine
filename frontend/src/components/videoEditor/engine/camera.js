@@ -8,7 +8,8 @@
  *       engine.posedCamera follows it (world view: neutral)
  */
 import * as THREE from 'three';
-import { resolveCameraPose, isCameraChannel, cameraProxyFromPose } from '../projectCamera';
+import { resolveCameraPose, isCameraChannel, cameraProxyFromPose, applyLensShift } from '../projectCamera';
+import { calculateVideoTime } from './layerHelpers';
 
 // Pose a channel's camera rig. `values` is a camera pose (projectCamera.js) or null
 // for identity. The rig carries the INVERSE of the camera move; the shared camera
@@ -100,6 +101,7 @@ export function cameraForChannel(channel, posed, neutral) {
 // project with no camera layer renders byte-for-byte as it did before this existed.
 export function syncPosedCamera(posed, neutral, pose, W, H) {
   if (!posed || !neutral) return;
+  let shift = null;
   if (!pose) {
     posed.position.copy(neutral.position);
     posed.quaternion.copy(neutral.quaternion);
@@ -109,10 +111,14 @@ export function syncPosedCamera(posed, neutral, pose, W, H) {
     posed.position.copy(proxy.position);
     posed.quaternion.copy(proxy.quaternion);
     posed.fov = proxy.fov;
+    shift = proxy.shift || null;
   }
   posed.aspect = neutral.aspect;
   posed.near = neutral.near;
   posed.far = neutral.far;
+  // (lensshift) the camera's lens shift: an off-axis frustum, the picture slides with no change of perspective. Without
+  // one nothing is set (a camera that never had a shift keeps no view offset), so the projection is the one it always was.
+  applyLensShift(posed, shift, W, H);
   posed.updateProjectionMatrix();
   posed.updateMatrixWorld(true);
 }
@@ -121,7 +127,9 @@ export function syncPosedCamera(posed, neutral, pose, W, H) {
 // there is none (every rig stays neutral). Resolved BEFORE the channel loop so
 // it doesn't matter where the camera channel sits in the stack.
 export function poseEngineCamera(engine, { channels, clipsMap, layoutFor, time, worldActive }) {
-  engine.cameraPose = resolveCameraPose(channels, clipsMap, layoutFor, time, { width: engine.videoSize.w, height: engine.videoSize.h });
+  const poseTime = plateShownTime(engine, channels, clipsMap, layoutFor, time);
+  engine.cameraPoseTime = poseTime;
+  engine.cameraPose = resolveCameraPose(channels, clipsMap, layoutFor, poseTime, { width: engine.videoSize.w, height: engine.videoSize.h });
   // Point the posed camera at this frame's pose. World view draws the project camera
   // as an on-screen proxy and films the scene with its own orbit camera, so the posed
   // camera stands down there and every layer is filmed neutrally.
@@ -132,4 +140,42 @@ export function poseEngineCamera(engine, { channels, clipsMap, layoutFor, time, 
     engine.videoSize.w,
     engine.videoSize.h
   );
+}
+
+// The timeline time of the picture the camera-locked plate under the playhead shows this frame. A camera solved from
+// that footage has to film the frame on screen, not the playhead: playing, the <video> runs on its own clock (measured
+// 1.5–2.8 frames ahead of the picture on an AR layer); paused between two frames, the picture is the earlier one. Either
+// way whatever stands on a surface slides by that much camera motion. An export decodes exact frames at the playhead,
+// so it keeps the clock, as does a plate with no confirmed frame of its current source yet.
+export function plateShownTime(engine, channels, clipsMap, layoutFor, time) {
+  if (engine.exportActive || !Array.isArray(channels)) return time;
+  for (const channel of channels) {
+    if (!channel?.cameraLocked || channel.visible === false || isCameraChannel(channel)) continue;
+    const layout = layoutFor(channel);
+    const cs = engine.channelStates?.get(channel.id);
+    if (!layout || !cs?.videos) continue;
+    for (let i = channel.items.length - 1; i >= 0; i -= 1) {
+      const entry = layout[i];
+      if (!entry || time < entry.startTime || time > entry.endTime) continue;
+      const item = channel.items[i];
+      const clip = clipsMap.get(item?.clipId);
+      if (clip?.mediaType !== 'video') break;
+      const video = i % 2 === 0 ? cs.videos.a : cs.videos.b;
+      if (!video || video.__decodeCanvas) break;
+      // the frame the texture takes this render: a frame presented since the last upload, else the one it holds
+      const shown = engine.videoFrameReady?.has(video) ? engine.presentedMediaTime.get(video) : engine.uploadedMediaTime.get(video);
+      if (!shown || shown.src !== (video.currentSrc || video.src || '')) break;
+      const local = time - entry.startTime;
+      const atClock = calculateVideoTime(item, local, clip);
+      const h = 1 / 120;
+      const rate = Math.max(
+        (calculateVideoTime(item, local + h, clip) - atClock) / h,
+        local >= h ? (atClock - calculateVideoTime(item, local - h, clip)) / h : 0,
+      );
+      if (!(rate > 0.05)) break;
+      const offset = (shown.time - atClock) / rate;
+      return Math.abs(offset) < 0.5 ? time + offset : time;
+    }
+  }
+  return time;
 }

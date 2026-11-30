@@ -27,12 +27,15 @@ import { isRunningGlowEnabled } from '../runningGlow';
 import { hasSilhouetteFraming } from '../silhouetteFraming';
 import { getTimelineDuration, mapTimelineToSource } from '../speedUtils';
 import { getTextFootprint } from '../textFootprint';
+import { wrapVideoSourceTime } from '../videoLoop';
 
-export function calculateVideoTime(item, timeInClip) {
+// A layer's time → its source time. `clip`: a VIDEO item's clip, so a looping one (item.videoLoop) wraps at its media's
+// length (videoLoop.js owns the wrap); without it, or without the field, the number is what it always was.
+export function calculateVideoTime(item, timeInClip, clip = null) {
   const sourceDuration = item.trimEnd - item.trimStart;
   const timelineDuration = getTimelineDuration(sourceDuration, item.speedPoints);
   const normalizedTime = Math.max(0, Math.min(1, timeInClip / timelineDuration));
-  return item.trimStart + mapTimelineToSource(item.speedPoints, normalizedTime) * sourceDuration;
+  return wrapVideoSourceTime(item, clip, item.trimStart + mapTimelineToSource(item.speedPoints, normalizedTime) * sourceDuration);
 }
 
 export function bakeableLayerStack(item, clip, entry) {

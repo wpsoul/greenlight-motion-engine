@@ -28,6 +28,7 @@ import { isShadowPlate } from '../rig3d';
 import { disposeTransitionPackageInstances, pruneTransitionPackageInstances } from '../transitionPackageRuntime';
 import { isContainerClip, SEQUENCE_MAX_DEPTH } from '../types';
 import { playbackActions } from '../videoEditorStore';
+import { fallBackFromWebGpu } from '../videoRenderer';
 import { awaitMotionImages as awaitMotionImagesInEngine } from './frameQueries';
 import { getTotalDuration as getTotalDurationInEngine, isJumpHoldLanded as isJumpHoldLandedInEngine, resolvePlaybackClockTime as resolvePlaybackClockTimeInEngine } from './mediaClock';
 import { JUMP_HOLD } from './mediaHelpers';
@@ -224,6 +225,8 @@ export function loadMaterials(engine, env) {
     .then(() => { if (live) env.setMaterialsReady(true); })
     .catch((err) => {
       if (!live) return;
+      // The automatic engine moves on to a WebGL session instead (useVideoRendererSession remounts the Player).
+      if (fallBackFromWebGpu(err)) return;
       // Reachable with a real cause now: this promise carries the WebGPU
       // adapter preflight, so a machine that cannot run WebGPU fails HERE,
       // before a renderer exists. Same two-part presentation as the renderer's
@@ -356,6 +359,7 @@ export function runPlaybackLoop(engine, env) {
     }
 
     if (reachedEnd) {
+      engine.lastTick = 0;
       env.setIsPlaying(false); // playback halts at the end when not looping
       return;
     }
@@ -363,13 +367,18 @@ export function runPlaybackLoop(engine, env) {
   };
 
   if (env.isPlaying) {
-    engine.lastTick = performance.now();
-    // Baseline the monotonic-playhead clamp at the current position so it tracks
-    // forward from here (and isn't pinned to a stale value across pause/resume).
-    engine.lastPlayhead = engine.currentTime;
-    // Play start and every playback-session restart (this effect re-running)
-    // re-baseline the fps gate: the first tick paints, no burst, no gap.
-    engine.nextRenderDeadline = 0;
+    // Re-running while already playing (e.g. a live camera drag updated `channels`)
+    // must keep the running clock intact rather than discarding elapsed frame time or
+    // firing an off-vsync repaint that stalls playback at high pointer rates.
+    const continuing = engine.lastTick > 0;
+    if (!continuing) {
+      engine.lastTick = performance.now();
+      // Baseline the monotonic-playhead clamp at the current position so it tracks
+      // forward from here (and isn't pinned to a stale value across pause/resume).
+      engine.lastPlayhead = engine.currentTime;
+      // Play start re-baselines the fps gate: the first tick paints, no burst, no gap.
+      engine.nextRenderDeadline = 0;
+    }
     engine.rcSample = { lastPaint: 0, warmUntil: performance.now() + 400 }; // render cache: warm-up, not cost
 
     // Let renderChannel start only the media that owns the playhead. Starting
@@ -381,9 +390,10 @@ export function runPlaybackLoop(engine, env) {
         if (video.src) ensureVideoFrameLoopInEngine(engine, video);
       }
     }
-    engine.renderFrame();
+    if (!continuing) engine.renderFrame();
     engine.animation = requestAnimationFrame(step);
   } else {
+    engine.lastTick = 0;
     cancelAnimationFrame(engine.animation);
     for (const cs of engine.channelStates.values()) {
       cs.videos.a.pause();

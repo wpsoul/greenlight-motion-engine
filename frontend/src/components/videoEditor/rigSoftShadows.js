@@ -28,6 +28,7 @@
 
 import * as THREE from 'three';
 import { encodePcssRadius } from './pcssRadius.js';
+import { whenClassicThree } from './threeClassic.js';
 
 const PCSS_DIR = `#else
 
@@ -205,10 +206,10 @@ const PCSS_POINT = `#elif defined( SHADOWMAP_TYPE_BASIC )
  * this was written against — a three upgrade must then re-check this file; the
  * caller falls back to PCF rather than shipping unfiltered BASIC shadows.
  */
-function installPcss() {
-  const src = THREE.ShaderChunk.shadowmap_pars_fragment;
-  const parsVertex = THREE.ShaderChunk.shadowmap_pars_vertex;
-  const vertex = THREE.ShaderChunk.shadowmap_vertex;
+export function installPcss(chunks) {
+  const src = chunks?.shadowmap_pars_fragment;
+  const parsVertex = chunks?.shadowmap_pars_vertex;
+  const vertex = chunks?.shadowmap_vertex;
   if (typeof src !== 'string' || typeof parsVertex !== 'string' || typeof vertex !== 'string') return false;
   if (src.includes('pcssDecode')) return true; // already installed (HMR / second import)
   const sig = 'float getShadow( sampler2D shadowMap';
@@ -229,19 +230,31 @@ function installPcss() {
   // The world position pcssPhi() anchors its disk rotation to. shadowmap_vertex
   // already reads `worldPosition`, so every material that includes it has one.
   if (!parsVertex.includes('vPcssWorld')) {
-    THREE.ShaderChunk.shadowmap_pars_vertex = `#ifdef USE_SHADOWMAP\n\tvarying vec3 vPcssWorld;\n#endif\n${parsVertex}`;
+    chunks.shadowmap_pars_vertex = `#ifdef USE_SHADOWMAP\n\tvarying vec3 vPcssWorld;\n#endif\n${parsVertex}`;
   }
   if (!vertex.includes('vPcssWorld')) {
-    THREE.ShaderChunk.shadowmap_vertex = `${vertex}\n#ifdef USE_SHADOWMAP\n\tvPcssWorld = worldPosition.xyz;\n#endif\n`;
+    chunks.shadowmap_vertex = `${vertex}\n#ifdef USE_SHADOWMAP\n\tvPcssWorld = worldPosition.xyz;\n#endif\n`;
   }
-  THREE.ShaderChunk.shadowmap_pars_fragment = src.slice(0, a) + PCSS_DIR + src.slice(b, c) + PCSS_POINT + src.slice(d);
+  chunks.shadowmap_pars_fragment = src.slice(0, a) + PCSS_DIR + src.slice(b, c) + PCSS_POINT + src.slice(d);
   return true;
 }
 
-export const PCSS_INSTALLED = installPcss();
+/*
+ * WHEN IT IS INSTALLED. The chunks are in three's WebGL build, which is loaded only for the WebGL engine (threeClassic.js), so the
+ * install runs when that build is there: at this module's import in a WebGL session (the build lands before the renderer exists),
+ * never in a WebGPU one, whose shadows are filtered by model3dNodes.js and need no chunk. `PCSS_INSTALLED` therefore starts true
+ * (what WebGPU reads, and what every install so far has returned) and becomes the install's own answer on WebGL. A WebGL renderer
+ * outside the editor's session (the Looks preview) calls `installPcss(THREE.ShaderChunk)` itself: it is idempotent.
+ */
+export let PCSS_INSTALLED = true;
 
 /** The shadow type the WebGL renderer should run for soft rig shadows. */
-export const SOFT_SHADOW_MAP_TYPE = PCSS_INSTALLED ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+export let SOFT_SHADOW_MAP_TYPE = THREE.BasicShadowMap;
+
+whenClassicThree((three) => {
+  PCSS_INSTALLED = installPcss(three.ShaderChunk);
+  SOFT_SHADOW_MAP_TYPE = PCSS_INSTALLED ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+});
 
 export { encodePcssRadius };
 

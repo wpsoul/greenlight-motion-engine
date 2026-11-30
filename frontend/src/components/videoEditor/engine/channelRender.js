@@ -37,6 +37,7 @@ import { isCameraChannel, isCameraClip } from '../projectCamera';
 import { isCameraBaked3dPlate, isScenePlate, resolveRigAt, RIG_MEDIA_TYPE, sceneTimeAt, shutterEntries } from '../rig3d';
 import { findBlockingMuteRigAt } from '../rigAiVideo';
 import { prerenderPlaybackClip } from '../sequencePrerender';
+import { isUnboundSequence } from '../sequenceUnbound';
 import { getSpeedAtTime } from '../speedUtils';
 import { hideTransitionPackageInstances, renderTransitionPackage } from '../transitionPackageRuntime';
 import { isAdvancedLayerTransition, isContainerClip, LayerTransitionType, SEQUENCE_MAX_DEPTH, TransitionEasing, TransitionType } from '../types';
@@ -49,6 +50,7 @@ import { isPictureInWorldLayer } from '../world3dText.js';
 import { orderModelPoses } from '../handPose';
 import { handWorldText, isWorldRig, modelFxLiveAt, modelKeepsOwnPass, prepareWorldFrame, textKeepsOwnPass, worldBlockedOn, worldHolds, worldLayerResult, worldLoadingPreview } from '../world3dLayer';
 import { bakeableLayerStack, calculateVideoTime, layerContentBox, needsLayerMaskPass } from './layerHelpers';
+import { videoLoopPeriod } from '../videoLoop';
 import { playbackRateTrim } from './mediaClock';
 import { getClipPlaybackUrl, normalizeUrl, primePreparedVideoTexture as primePreparedVideoTextureInEngine } from './mediaTextures';
 import { textureVideoOf } from './videoCanvasTexture';
@@ -75,9 +77,9 @@ function stageContainerEntry(engine, env, seqItem, seqClip, timeInClip, rateScal
   if (!st) return;
   const localTime = calculateVideoTime(seqItem, Math.max(0, timeInClip));
   const innerRate = rateScale * getSpeedAtTime(seqItem.speedPoints, 0);
-  const getClip = (id) => {
+  const getClip = (id, it) => {
     const c = st.clipsMap.get(id);
-    if (!c || c.mediaType !== 'sequence' || engine.exporting) return c;
+    if (!c || c.mediaType !== 'sequence' || engine.exporting || isUnboundSequence(c, it)) return c;
     return prerenderPlaybackClip(c, engine.videoSize.w, engine.videoSize.h, env.projectFps) || c;
   };
   for (const ch of seqClip.sequence.channels) {
@@ -95,7 +97,7 @@ function stageContainerEntry(engine, env, seqItem, seqClip, timeInClip, rateScal
     }
     if (index < 0) continue;
     const item = ch.items[index];
-    const clip = item ? getClip(item.clipId) : null;
+    const clip = item ? getClip(item.clipId, item) : null;
     if (!clip) continue;
     const itemTime = Math.max(0, localTime - layout[index].startTime);
     const itemScope = `${scopeKey}:${item.id}`;
@@ -108,7 +110,7 @@ function stageContainerEntry(engine, env, seqItem, seqClip, timeInClip, rateScal
     const progress = layout[index].duration > 0 ? Math.min(1, itemTime / layout[index].duration) : 0;
     const speed = getSpeedAtTime(item.speedPoints, progress) * innerRate;
     if (Math.abs(video.playbackRate - speed) > 0.05) video.playbackRate = speed;
-    const target = calculateVideoTime(item, itemTime);
+    const target = calculateVideoTime(item, itemTime, clip);
     if (clip.htmlSource) {
       htmlLivePrepare(clip, target, { fps: env.projectFps, videoSize: engine.videoSize, instance: itemScope });
     }
@@ -194,9 +196,11 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
   // prerender is PLAYED as a video clip in the preview — the transparent WebM the
   // server rendered from its inner timeline — instead of rendering that timeline
   // live. The export always renders live, so the swap is off while exporting.
-  const getClip = (id) => {
+  // An unbound item (sequenceUnbound.js) plays live too: the prerender is the sequence's own frame, the very bounds
+  // the item asked to be drawn without.
+  const getClip = (id, it) => {
     const c = cMap.get(id);
-    if (!c || c.mediaType !== 'sequence' || engine.exporting) return c;
+    if (!c || c.mediaType !== 'sequence' || engine.exporting || isUnboundSequence(c, it)) return c;
     return prerenderPlaybackClip(c, engine.videoSize.w, engine.videoSize.h, env.projectFps) || c;
   };
   const channelAudio = () => engine.audioElements.get(`${channel.id}_audio`);
@@ -290,7 +294,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
       for (const { index } of horizon) {
         if (preparedParity.size >= 2) break;
         const upcomingItem = channel.items[index];
-        const upcomingClip = upcomingItem ? getClip(upcomingItem.clipId) : null;
+        const upcomingClip = upcomingItem ? getClip(upcomingItem.clipId, upcomingItem) : null;
         // A container plays from its own channel states, not this channel's
         // buffers: stage the soonest one's entry and leave both parities free.
         if (isContainerClip(upcomingClip)) {
@@ -307,7 +311,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
         const upcomingVideo = parity === 0 ? cs.videos.a : cs.videos.b;
         const upcomingSpeed = getSpeedAtTime(upcomingItem.speedPoints, 0);
         if (Math.abs(upcomingVideo.playbackRate - upcomingSpeed) > 0.05) upcomingVideo.playbackRate = upcomingSpeed;
-        const upcomingTarget = calculateVideoTime(upcomingItem, 0);
+        const upcomingTarget = calculateVideoTime(upcomingItem, 0, upcomingClip);
         if (upcomingClip.htmlSource) {
           htmlLivePrepare(upcomingClip, upcomingTarget, {
             fps: env.projectFps, videoSize: engine.videoSize,
@@ -340,7 +344,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
 
   const storedItem = channel.items[activeIndex];
   const itemLayout = layout[activeIndex];
-  const storedClip = getClip(storedItem.clipId);
+  const storedClip = getClip(storedItem.clipId, storedItem);
   if (!storedClip) {
     reconcileMedia();
     return;
@@ -451,7 +455,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
   const inOverlap = activeIndex > 0 && itemLayout.overlapIn > 0 && realTimeInClip <= itemLayout.overlapIn;
   const prevItem = inOverlap ? channel.items[activeIndex - 1] : null;
   const prevLayout = inOverlap ? layout[activeIndex - 1] : null;
-  const prevClip = prevItem ? getClip(prevItem.clipId) : null;
+  const prevClip = prevItem ? getClip(prevItem.clipId, prevItem) : null;
   const allowedVideos = [];
   if (clip.mediaType === 'video') allowedVideos.push(activeVideo);
   if (inOverlap && prevClip?.mediaType === 'video') allowedVideos.push(previousVideo);
@@ -1251,8 +1255,10 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
       // The camera that films this level: the posed project camera for a rigged
       // top-level channel, the neutral one everywhere else (locked channels,
       // and any container's inner scene, which is itself filmed neutrally).
-      // A real-3D grid folds its own transform into this camera.
-      (!ctx && cs?.rigged) ? engine.posedCamera : engine.camera,
+      // A real-3D grid folds its own transform into this camera, and so does an
+      // unbound sequence (sequenceUnbound.js) — whose own inner level is then filmed
+      // by the folded camera, handed down here as ctx.levelCamera.
+      (!ctx && cs?.rigged) ? engine.posedCamera : (ctx?.levelCamera || engine.camera),
       // The path of container items this level sits inside. Runtimes keyed by a
       // bare item id (the particle bake cache and its GPU buffers) would otherwise
       // collide when the same item is reachable at two editing levels.
@@ -1266,6 +1272,9 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
     const speed = getSpeedAtTime(item.speedPoints, itemProgress) * rateScale;
     // × the catch-up trim syncVideo may hold on it (mediaClock.js), which this must not undo
     if (Math.abs(activeVideo.playbackRate - speed * playbackRateTrim(activeVideo)) > 0.05) activeVideo.playbackRate = speed;
+    // a looping video (videoLoop.js) wraps by itself, picture and sound, with no seek; the buffers are shared: every frame
+    const loops = videoLoopPeriod(item, clip) > 0;
+    if (activeVideo.loop !== loops) activeVideo.loop = loops;
     if (activeVideo.preservesPitch) activeVideo.preservesPitch = false;
     if (activeVideo.mozPreservesPitch) activeVideo.mozPreservesPitch = false;
     const videoVol = item.volume ?? 100;
@@ -1276,7 +1285,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
     applyMute(activeVideo, shouldMute);
     const targetVideoVol = Math.max(0, Math.min(1, (videoVol / 100) * audioFadeGainAt(item, realTimeInClip, itemLayout.duration)));
     applyVolume(activeVideo, targetVideoVol); // WebKit: 0 for the first 300 ms of a start, so the picture starts on the clock (audioDriftSync.js)
-    const targetTime = calculateVideoTime(item, timeInClip);
+    const targetTime = calculateVideoTime(item, timeInClip, clip);
     // The convergence window only matters when another clip actually follows
     // on this channel; a transition (overlap) boundary manages both elements
     // itself, and activeIndex flips to the incoming clip before the window
@@ -1291,7 +1300,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
         fps: env.projectFps, videoSize: engine.videoSize, playing: engine.isPlaying,
         instance: ctx?.scopeKey ? `${ctx.scopeKey}:${item.id}` : item.id,
         stepSeconds: engine.isPlaying && engine.playbackStep > 0
-          ? calculateVideoTime(item, Math.min(itemLayout.duration, timeInClip + engine.playbackStep * rateScale))
+          ? calculateVideoTime(item, Math.min(itemLayout.duration, timeInClip + engine.playbackStep * rateScale), clip)
           : null,
       })
       : null;
@@ -1303,7 +1312,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
     // the held picture comes from getVideoTexture's hold gate instead. Paused, it
     // seeks to the held frame like any other.
     const syncTarget = engine.isPlaying && timeInClip !== realTimeInClip
-      ? calculateVideoTime(item, realTimeInClip) : targetTime;
+      ? calculateVideoTime(item, realTimeInClip, clip) : targetTime;
     if (!engine.exportActive && !liveHtml) env.syncVideo(activeVideo, clip, syncTarget, {
       // A stabilized layer joins the frame-critical set: its correction is
       // per source frame, so a paused step that leaves the picture on the
@@ -1325,6 +1334,8 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
     if (prevClip?.mediaType === 'video') {
       const prevSpeed = getSpeedAtTime(prevItem.speedPoints, prevProgress) * rateScale;
       if (Math.abs(previousVideo.playbackRate - prevSpeed * playbackRateTrim(previousVideo)) > 0.05) previousVideo.playbackRate = prevSpeed;
+      const prevLoops = videoLoopPeriod(prevItem, prevClip) > 0;
+      if (previousVideo.loop !== prevLoops) previousVideo.loop = prevLoops;
       if (previousVideo.preservesPitch) previousVideo.preservesPitch = false;
       if (previousVideo.mozPreservesPitch) previousVideo.mozPreservesPitch = false;
       const prevVideoVol = prevItem.volume ?? 100;
@@ -1338,13 +1349,13 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
         (prevVideoVol / 100) * audioFadeGainAt(prevItem, prevTimeInClip, prevLayout.duration)
       ));
       applyVolume(previousVideo, prevTargetVol);
-      const targetTime = calculateVideoTime(prevItem, prevTimeInClip);
+      const targetTime = calculateVideoTime(prevItem, prevTimeInClip, prevClip);
       const prevLiveHtml = !htmlHeld && prevClip.htmlSource
         ? htmlLiveCanvas(prevClip, targetTime, {
           fps: env.projectFps, videoSize: engine.videoSize, playing: engine.isPlaying,
           instance: ctx?.scopeKey ? `${ctx.scopeKey}:${prevItem.id}` : prevItem.id,
           stepSeconds: engine.isPlaying && engine.playbackStep > 0
-            ? calculateVideoTime(prevItem, Math.min(prevLayout.duration, prevTimeInClip + engine.playbackStep * rateScale))
+            ? calculateVideoTime(prevItem, Math.min(prevLayout.duration, prevTimeInClip + engine.playbackStep * rateScale), prevClip)
             : null,
         })
         : null;
@@ -1539,7 +1550,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
     nextItem = channel.items[0];
     nextLayout = { ...layout[0], startTime: layout[0].startTime + env.getTotalDuration() };
   }
-  const nextClip = nextItem ? getClip(nextItem.clipId) : null;
+  const nextClip = nextItem ? getClip(nextItem.clipId, nextItem) : null;
   const timeUntilNextClip = nextLayout ? (nextLayout.startTime - time) : Infinity;
   // Adaptive window: at least NEXT_CLIP_PRELOAD_WINDOW, but for clips shorter than
   // that, preload from the clip's very start so cold/remote sources finish decoding
@@ -1583,7 +1594,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
   // the layer is live from the cut (the <video> preload below is its bake).
   if (env.isPlaying && !engine.exportActive && nextClip?.htmlSource && nextItem
     && timeUntilNextClip > 0 && timeUntilNextClip <= preloadLead) {
-    htmlLivePrepare(nextClip, calculateVideoTime(nextItem, 0), {
+    htmlLivePrepare(nextClip, calculateVideoTime(nextItem, 0, nextClip), {
       fps: env.projectFps, videoSize: engine.videoSize,
       instance: ctx?.scopeKey ? `${ctx.scopeKey}:${nextItem.id}` : nextItem.id,
     });
@@ -1595,7 +1606,7 @@ export function renderChannel(engine, env, channel, time, ctx = null) {
     if (Math.abs(previousVideo.playbackRate - nextSpeed) > 0.05) previousVideo.playbackRate = nextSpeed;
     if (previousVideo.preservesPitch) previousVideo.preservesPitch = false;
     if (previousVideo.mozPreservesPitch) previousVideo.mozPreservesPitch = false;
-    const nextTargetTime = calculateVideoTime(nextItem, 0);
+    const nextTargetTime = calculateVideoTime(nextItem, 0, nextClip);
     env.syncVideo(previousVideo, nextClip, nextTargetTime, { allowPlayback: false });
     primePreparedVideoTextureInEngine(engine, previousVideo, nextClip, nextTargetTime, env.projectFps);
   }

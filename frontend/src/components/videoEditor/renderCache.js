@@ -185,14 +185,35 @@ function mix(h, k) {
 }
 
 // A 3D Scene layer: a Rig drawn by the 3D world (rig3d.js rigUsesWorld; kept here so this file stays free of the
-// editor's modules). Smart caching leaves the segments it covers alone: rendering them in the background means
-// path tracing on the user's GPU (owner, 2026-11-15: "it loads the system a lot").
+// editor's modules). The video cache leaves the seconds it covers alone in every mode: rendering them means path
+// tracing on the user's GPU (owner, 2026-11-15: "it loads the system a lot"), and a Scene has its own caches (sim).
 const isWorldScene = (item) => !!item?.rig && item.rig.renderer !== 'classic';
 
 /**
+ * The segments a 3D Scene layer draws in: the Scene's own span, no margin, so a 2D segment right after it stays
+ * cacheable. A project without a Scene costs one pass over its items.
+ */
+export function worldSceneSegments(channels, segSec = RENDER_CACHE_SEGMENT_SEC) {
+  const out = new Set();
+  const chs = Array.isArray(channels) ? channels : [];
+  if (!chs.some((ch) => (ch.items || []).some(isWorldScene))) return out;
+  for (const ch of chs) {
+    const items = ch.items || [];
+    if (!items.some(isWorldScene)) continue;
+    const layout = getTimelineLayout(items, { unsnapped: ch.unsnapped });
+    items.forEach((item, ii) => {
+      const l = layout[ii];
+      if (!isWorldScene(item) || !l || !Number.isFinite(l.startTime) || !Number.isFinite(l.endTime)) return;
+      const s1 = Math.ceil(l.endTime / segSec - 1e-9) - 1;
+      for (let s = Math.max(0, Math.floor(l.startTime / segSec + 1e-9)); s <= s1; s += 1) out.add(s);
+    });
+  }
+  return out;
+}
+
+/**
  * One fingerprint per segment: segment i covers [i·segSec, (i+1)·segSec).
- * Returns { hashes: string[], duration, sceneSegments: Set<number> } (sceneSegments: the segments a 3D Scene
- * layer draws in). Item, clip and channel digests are
+ * Returns { hashes: string[], duration }. Item, clip and channel digests are
  * memoised per object, so an edit re-digests only what changed; every key is
  * hashed ONCE and folded into the segments it covers as two integer lanes, so the
  * per-segment work is a few integer ops per layer, not a string per segment.
@@ -211,7 +232,6 @@ export function computeSegmentHashes({ channels, clips, globalKey, segSec = REND
   const laneA = new Uint32Array(n);
   const laneB = new Uint32Array(n);
   const count = new Uint32Array(n);
-  const sceneSegments = new Set();
   const fold = (lanes, s) => {
     laneA[s] = mix(laneA[s], lanes[0]);
     laneB[s] = mix(laneB[s] ^ 0x5f3759df, lanes[1]);
@@ -247,11 +267,6 @@ export function computeSegmentHashes({ channels, clips, globalKey, segSec = REND
       }
       const itemLanes = keyLanes(`i${ci}.${ii}:${keys.join(',')}`);
       for (let s = first; s <= last; s += 1) fold(itemLanes, s);
-      // the Scene's own span (no margin): a 2D segment right after it stays cacheable
-      if (isWorldScene(item)) {
-        const s1 = Math.min(n - 1, Math.ceil(l.endTime / segSec - 1e-9) - 1);
-        for (let s = Math.max(0, Math.floor(l.startTime / segSec + 1e-9)); s <= s1; s += 1) sceneSegments.add(s);
-      }
     });
   });
   const g = globalKey || '';
@@ -259,7 +274,7 @@ export function computeSegmentHashes({ channels, clips, globalKey, segSec = REND
   for (let s = 0; s < n; s += 1) {
     hashes[s] = `${g}|${s}|${laneA[s].toString(16)}.${laneB[s].toString(16)}.${count[s]}`;
   }
-  return { hashes, duration, sceneSegments };
+  return { hashes, duration };
 }
 
 // ── Cost map ──
@@ -353,6 +368,20 @@ export function clearCostMap(map) {
   map.version += 1;
 }
 
+/** Forget the measurements of the given segments (a Scene now covers them). Returns true when any was dropped. */
+export function dropCostSegments(map, segments) {
+  let dropped = false;
+  for (const i of segments || []) {
+    const seg = map.segs.get(i);
+    if (!seg) continue;
+    if (seg.verdict === 'slow') map.slow -= 1;
+    map.segs.delete(i);
+    dropped = true;
+  }
+  if (dropped) map.version += 1;
+  return dropped;
+}
+
 // ── Entries ──
 // entry = { id, url, t0, t1, w, h, fps, segHashes: { [i]: hash }, at }
 // A segment is cached when an entry covers it with the segment's CURRENT hash.
@@ -366,19 +395,21 @@ export function entryForSegment(entries, i, hash) {
   return null;
 }
 
-export function cachedEntryAt(entries, hashes, t, segSec = RENDER_CACHE_SEGMENT_SEC) {
+/** `skip` (a Set of segment indices, the 3D Scene's): never played from a file, whatever an older entry holds. */
+export function cachedEntryAt(entries, hashes, t, segSec = RENDER_CACHE_SEGMENT_SEC, skip = null) {
   const i = segmentIndexAt(t, segSec);
+  if (skip && skip.has(i)) return null;
   const entry = entryForSegment(entries, i, hashes?.[i]);
   if (!entry || t < entry.t0 - 1e-6 || t >= entry.t1 - 1e-6) return null;
   return { entry, localTime: t - entry.t0, segment: i };
 }
 
-/** Entries with at least one segment still valid; the rest are dead files. */
-export function partitionEntries(entries, hashes) {
+/** Entries with at least one segment still valid and not in `skip`; the rest are dead files. */
+export function partitionEntries(entries, hashes, skip = null) {
   const live = [];
   const dead = [];
   for (const e of entries || []) {
-    const ok = Object.keys(e?.segHashes || {}).some((k) => hashes?.[Number(k)] === e.segHashes[k]);
+    const ok = Object.keys(e?.segHashes || {}).some((k) => !skip?.has(Number(k)) && hashes?.[Number(k)] === e.segHashes[k]);
     (ok ? live : dead).push(e);
   }
   return { live, dead };
@@ -390,7 +421,7 @@ export function partitionEntries(entries, hashes) {
  * Segments that are slow and not validly cached, merged into contiguous ranges of
  * at most `maxJobSec`, ordered: the range under/after the playhead first, then
  * the rest ahead in timeline order, then everything behind it.
- * `skip` (a Set of segment indices) is left out: Smart mode passes the 3D Scene segments.
+ * `skip` (a Set of segment indices) is left out: the controller passes the 3D Scene segments in every mode.
  * Returns [{ t0, t1, segments: number[] }].
  */
 export function planCacheJobs({
@@ -432,13 +463,14 @@ export function planCacheJobs({
 
 /**
  * Runs of segment states for the ruler line: 'cached' | 'pending' | 'slow'.
- * Segments with no state are left out. Returns [{ t0, t1, state }].
+ * Segments with no state, and those in `skip`, are left out. Returns [{ t0, t1, state }].
  */
-export function renderCacheRuns({ costMap, hashes, entries, pending, duration, segSec = RENDER_CACHE_SEGMENT_SEC }) {
+export function renderCacheRuns({ costMap, hashes, entries, pending, duration, skip = null, segSec = RENDER_CACHE_SEGMENT_SEC }) {
   const n = hashes?.length || 0;
   const end = Number.isFinite(duration) ? duration : n * segSec;
   const runs = [];
   for (let i = 0; i < n; i += 1) {
+    if (skip?.has(i)) continue;
     let state = null;
     if (entryForSegment(entries, i, hashes[i])) state = 'cached';
     else if (pending && pending.has(i)) state = 'pending';
@@ -460,10 +492,11 @@ export function renderCacheRuns({ costMap, hashes, entries, pending, duration, s
  * `fps` = the lowest measured frame rate among the segments still to render (all of
  * them once cached, from the live measurement), null when none was measured.
  * `progress` = the share already cached, plus the running job's share of the rest.
+ * Segments in `skip` (the 3D Scene's) end a part.
  * Returns [{ t0, t1, state: 'slow' | 'pending' | 'cached', fps, progress }].
  */
 export function renderCacheParts({
-  costMap, hashes, entries, pending = null, progress = 0, duration, segSec = RENDER_CACHE_SEGMENT_SEC,
+  costMap, hashes, entries, pending = null, progress = 0, duration, skip = null, segSec = RENDER_CACHE_SEGMENT_SEC,
 }) {
   const n = hashes?.length || 0;
   const end = Number.isFinite(duration) ? duration : n * segSec;
@@ -471,8 +504,9 @@ export function renderCacheParts({
   const groups = [];
   let cur = null;
   for (let i = 0; i < n; i += 1) {
-    const cached = !!entryForSegment(entries, i, hashes[i]);
-    if (!cached && segmentVerdict(costMap, i) !== 'slow') {
+    const skipped = !!skip?.has(i);
+    const cached = !skipped && !!entryForSegment(entries, i, hashes[i]);
+    if (!cached && (skipped || segmentVerdict(costMap, i) !== 'slow')) {
       cur = null;
       continue;
     }

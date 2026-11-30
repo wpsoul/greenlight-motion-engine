@@ -429,6 +429,49 @@ export function createTrackMatteNodeMaterial({ flipTexture = false } = {}) {
   return finish(material, u);
 }
 
+// ── 6b. (behind) BEHIND picture by picture ───────────────────────────────────
+
+/**
+ * One object's BEHIND matte on a layer that carries its own depth (behindDepth.js; the GLSL twin is
+ * engine/behindDepthPass.js createBehindGateMaterial): the layer's finished plate is cut by the object's
+ * coverage only where the layer's own depth — an Unbound sequence's nested layers, rendered depth only
+ * through the camera that filmed them — is beyond the object's distance `uZ` (editor px along the view
+ * axis), with a soft band `uBand` round it.
+ *
+ * ORIENTATION as createTrackMatteNodeMaterial({ flipTexture: true }), the top level's matte: the plate is
+ * a finished QUAD plate, read at (u, 1−v); the matte and the depth are CAMERA-rendered targets, read plain
+ * (a depth attachment carries WebGPU's orientation just as its colour does, createDepthCompositeNodeMaterial);
+ * the output keeps the plate's layout for the overBlit that follows. A pixel with no depth takes the nearest
+ * of its four neighbours' (an antialiased edge, as the depth composite does) or, with none, stands behind
+ * (spill and empty pixels: the whole-layer matte's "unknown is behind"). FAR_PLANE is the depth passes' (below): this
+ * runs only after the module has loaded.
+ */
+export function createBehindGateNodeMaterial() {
+  const u = {
+    uTexture: makeSampler(true), uMatte: makeSampler(), uDepth: makeSampler(),
+    uDepthTexel: uniform(new THREE.Vector2(1 / 1280, 1 / 720)),
+    uNear: uniform(1), uFar: uniform(100000), uZ: uniform(0), uBand: uniform(1),
+  };
+  const material = new THREE.MeshBasicNodeMaterial();
+  material.fragmentNode = Fn(() => {
+    const uvn = uv();
+    const c = u.uTexture.sample(uvn);
+    const m = u.uMatte.sample(uvn).a;
+    const d0 = u.uDepth.sample(uvn).r;
+    const tx = vec2(u.uDepthTexel.x, 0.0);
+    const ty = vec2(0.0, u.uDepthTexel.y);
+    const edge = tslMin(
+      tslMin(u.uDepth.sample(uvn.add(tx)).r, u.uDepth.sample(uvn.sub(tx)).r),
+      tslMin(u.uDepth.sample(uvn.add(ty)).r, u.uDepth.sample(uvn.sub(ty)).r));
+    const d = select(d0.lessThan(FAR_PLANE), d0, edge);
+    const z = u.uNear.mul(u.uFar).div(u.uFar.sub(d.mul(u.uFar.sub(u.uNear))));
+    const behind = select(d.lessThan(FAR_PLANE), smoothstep(u.uZ.sub(u.uBand), u.uZ.add(u.uBand), z), float(1.0));
+    return c.mul(float(1.0).sub(m.mul(behind)));   // premultiplied: rgb and alpha scale together
+  })();
+  material.transparent = false;
+  material.blending = THREE.NoBlending;
+  return finish(material, u);
+}
 // ── 7/8. The two depth passes ───────────────────────────────────────────────
 //
 // These are the only two materials in the port that write fragment depth. The
@@ -465,6 +508,7 @@ export function createWorldPlateNodeMaterial({ worldNear, worldFar, worldUnits }
   // canvas's depth band holds distance as a log across them
   const u = { uHandoff: makeSampler(), uNear: uniform(1), uFar: uniform(100000), uWorldNear: uniform(worldNear), uWorldRatio: uniform(worldFar / worldNear), uShadow: uniform(0), uK1: uniform(0), uLens: uniform(new THREE.Vector2(1, 1)),
     uSoften: uniform(0), uBlack: uniform(0), uTexel: uniform(new THREE.Vector2(1 / 1920, 1 / 2160)), uGrain: uniform(0), uGrainSeed: uniform(0), uSharpen: uniform(0),
+    uDetails: uniform(0),
     uBlackTint: uniform(new THREE.Vector3(1, 1, 1)),
     // (octane2) where each band sits in the canvas (v scale, offset): the picture over its depth, and with the editor's world mattes a third
     // band of masks below them (world3dLayer.js); uMask k > 0 draws mask k (1..3) as premultiplied white instead of the picture
@@ -518,6 +562,25 @@ export function createWorldPlateNodeMaterial({ worldNear, worldFar, worldUnits }
       }
       const inside = near.a.greaterThanEqual(0.995).and(sharp.a.greaterThanEqual(0.995));
       col.assign(vec4(col.rgb.add(inside.select(sharp.rgb.sub(near.rgb).mul(u.uSharpen), vec3(0, 0, 0))).max(0), col.a));
+    });
+    // (look.details) Color Correction's Details on the Scene's picture (clipShaderNodes ccDetail, the same numbers): the luma less its
+    // ring two texels out, soft-clipped and weighted to the mid-tones, added where the world covers every tap. Above 0 clarity, below 0
+    // the fine contrast smoothed away. 0 reads no neighbours.
+    If(u.uDetails.notEqual(0), () => {
+      const LUMA = vec3(0.2126, 0.7152, 0.0722);
+      const y = dot(sharp.rgb, LUMA);
+      const ring = float(0).toVar();
+      const cover = float(sharp.a).toVar();
+      for (const [dx, dy, w] of [[2, 0, 0.15], [-2, 0, 0.15], [0, 2, 0.15], [0, -2, 0.15], [2.83, 2.83, 0.1], [-2.83, 2.83, 0.1], [2.83, -2.83, 0.1], [-2.83, -2.83, 0.1]]) {
+        const o = vec2(dx, dy).mul(u.uTexel);
+        ring.addAssign(dot(pictureAt(o).rgb, LUMA).mul(w));
+        cover.assign(tslMin(cover, bandAt(o).b));
+      }
+      const k = select(u.uDetails.greaterThan(0), u.uDetails.mul(1.6), u.uDetails.mul(0.95));
+      const d = y.sub(ring);
+      const soft = d.mul(0.15).div(abs(d).add(0.15));
+      const off = k.mul(soft).mul(tslMin(float(1), y.mul(6).mul(float(1).sub(y)))).mul(smoothstep(0.85, 1.0, cover));
+      col.assign(vec4(col.rgb.add(vec3(off).mul(col.a)).max(0), col.a));
     });
     // the plate's black: the world's darkest is lifted to it where the world covers (premultiplied) — on its SURFACES only. A catcher's
     // shadow is the footage darkened, already at the footage's own black: lifted, it turned to a neutral grey veil over the warm table

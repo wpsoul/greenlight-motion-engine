@@ -134,6 +134,24 @@ export function isPrimitiveKind(kind) {
   return PRIMITIVE_IDS.has(kind);
 }
 
+/** The name a model layer is added with for its model (VideoEditor's add-object paths): a device's own name, a shape's kind with a
+ *  capital ("Torus"); null for a custom file (its file name). The panel renames a layer that still shows it when the model changes. */
+export function modelAutoName(cfg) {
+  if (cfg?.source === 'preset') return getModelPreset(cfg.preset || DEFAULT_MODEL_PRESET)?.name || null;
+  if (cfg?.source === 'primitive') {
+    const kind = isPrimitiveKind(cfg.primitive?.kind) ? cfg.primitive.kind : 'cube';
+    return kind.charAt(0).toUpperCase() + kind.slice(1);
+  }
+  return null;
+}
+
+/** The layer's new name when its model changes from `from` to `to` (model configs): the new model's own name while the layer still
+ *  shows the old model's (`shown`: its customName, else its clip's name), else null (a name the user gave it stays). */
+export function modelLayerRename(shown, from, to) {
+  const was = modelAutoName(from), now = modelAutoName(to);
+  return was && now && now !== was && String(shown || '').trim() === was ? now : null;
+}
+
 export function isPrimitiveUrl(url) {
   return typeof url === 'string' && url.startsWith(MODEL_PRIMITIVE_URL_PREFIX);
 }

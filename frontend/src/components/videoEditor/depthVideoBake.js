@@ -132,6 +132,19 @@ function seekVideoFrame(v, timeSec, signal) {
   });
 }
 
+function abortable(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new Error('Cancelled'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new Error('Cancelled'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    );
+  });
+}
+
 function loadVideoForBake(url, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error('Cancelled')); return; }
@@ -198,9 +211,13 @@ export async function bakeDepthVideo({
       await seekVideoFrame(v, t, signal);
       ctx.drawImage(v, 0, 0, w, h);
       const frameUrl = canvas.toDataURL('image/jpeg', 0.9);
-      const res = await api.estimateRaw(frameUrl, Math.max(w, h), i === 0 ? proxied : undefined);
+      // Raced against the signal so Cancel lands at once, even mid model download on the first
+      // frame; the finally below terminates the worker that is still busy.
+      const res = await abortable(api.estimateRaw(frameUrl, Math.max(w, h), i === 0 ? proxied : undefined), signal);
       rawFrames.push({ w: res.w, h: res.h, data: res.data });
-      onProgress?.({ stage: 'infer', pct: Math.round(((i + 1) / count) * 90), frame: i + 1, total: count });
+      // Its own stage, not the still map's 'infer': the panel prints "frame i of n" for it.
+      // A 12 s clip is ~300 model runs (minutes), and a line that never moves reads as a dead button.
+      onProgress?.({ stage: 'bake', pct: Math.round(((i + 1) / count) * 90), frame: i + 1, total: count });
     }
 
     const outW = rawFrames[0].w + (rawFrames[0].w & 1);
@@ -208,6 +225,7 @@ export async function bakeDepthVideo({
     onProgress?.({ stage: 'stabilize', pct: 92 });
     const stabilized = stabilizeDepthFrames(rawFrames.map((r) => r.data), { w: rawFrames[0].w, h: rawFrames[0].h });
 
+    if (signal?.aborted) throw new Error('Cancelled');
     onProgress?.({ stage: 'encode', pct: 95 });
     encoder = await createMatteEncoder({ w: outW, h: outH, fps: effectiveFps });
     for (const gray of stabilized) encoder.add(gray);

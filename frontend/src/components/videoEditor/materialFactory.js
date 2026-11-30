@@ -31,6 +31,7 @@ import {
   selectedBackend,
 } from './videoRenderer.js';
 import { resetNodeSdk } from './transitionPackageSdk.js';
+import { classicThree, loadClassicThree } from './threeClassic.js';
 
 const usesNodes = () => selectedBackend() === 'webgpu';
 
@@ -122,8 +123,9 @@ export function loadPackageProofNodes() {
 }
 
 /**
- * Load everything the WebGPU backend needs. A no-op on WebGL, so it is safe (and
- * correct) to await unconditionally from renderer setup.
+ * Load everything the selected backend needs: on WebGPU the node modules and the
+ * renderer class, on WebGL three's WebGL build. Safe (and correct) to await
+ * unconditionally from renderer setup.
  *
  * THE ONE PLACE `three/webgpu` ENTERS THE APP, and the reason it is one place.
  * That build is a second 1.9 MB copy of three; anything importing it statically
@@ -137,7 +139,13 @@ export function loadPackageProofNodes() {
  * material, renderer or package instance is constructed, all of it has landed.
  */
 export async function initMaterialBackend() {
-  if (!usesNodes()) return;
+  if (!usesNodes()) {
+    // The WebGL engine's own build of three (threeClassic.js): the renderer class and the GLSL shader library. It is not in the
+    // editor's chunk any more, so the WebGL session waits for it here, as the WebGPU one waits for its node modules below.
+    await loadClassicThree();
+    if (!usesNodes()) resetNodeSdk();
+    return;
+  }
   const generation = getActiveVideoRendererGeneration();
   // Code loading is shared and immutable; adapter readiness belongs to this
   // renderer generation and is deliberately not shared with a later switch.
@@ -188,7 +196,7 @@ export function backgroundTextureNode(texture) {
 }
 
 /** True when materials can be created for the CURRENTLY selected backend. */
-export const materialBackendReady = () => !usesNodes() || nodeImpl !== null;
+export const materialBackendReady = () => (usesNodes() ? nodeImpl !== null : classicThree() !== null);
 
 /** The node modules, or null on WebGL (where the caller keeps its own GLSL). */
 function nodes() {
@@ -339,6 +347,11 @@ export const materials = {
   trackMatte: (opts) => {
     const n = nodes();
     return n ? n.comp.createTrackMatteNodeMaterial(opts) : null;
+  },
+  // (behind) BEHIND picture by picture: one object's matte, cut by depth (engine/behindDepthPass.js has the GLSL)
+  behindGate: () => {
+    const n = nodes();
+    return n ? n.comp.createBehindGateNodeMaterial() : null;
   },
   depthStamp: () => {
     const n = nodes();

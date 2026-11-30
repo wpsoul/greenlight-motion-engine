@@ -2073,6 +2073,278 @@ background: none;
   background: rgba(34, 197, 94, 0.2);
 }
 
+/* GreenLight Capture: laying into a take by drag (CaptureDrop.jsx) */
+.ve-capture-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ve-capture-bar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: #2a2d30;
+}
+
+.ve-capture-surfaces,
+.ve-capture-ghost,
+.ve-capture-pick {
+  position: fixed;
+  z-index: 60;
+}
+
+.ve-capture-surfaces,
+.ve-capture-ghost {
+  pointer-events: none;
+}
+
+.ve-capture-surfaces {
+  image-rendering: pixelated;
+}
+
+.ve-capture-ghost polygon {
+  fill: rgba(34, 197, 94, 0.16);
+  stroke: #22c55e;
+  stroke-width: 1.5px;
+  stroke-dasharray: 5 3;
+}
+
+.ve-capture-pick {
+  cursor: crosshair;
+}
+
+.ve-capture-ghost-face {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.6;
+}
+.ve-capture-ghost-face > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 0 0;
+}
+.ve-capture-ghost-face img,
+.ve-capture-ghost-face video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.ve-capture-ghost-text {
+  width: 100%;
+  line-height: 1.15;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.ve-capture-chip {
+  position: fixed;
+  z-index: 61;
+  pointer-events: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(14, 16, 18, 0.92);
+  border: 1px solid #2f5b3f;
+  color: #edf1ee;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ve-capture-chip.is-none {
+  border-color: #3a3d40;
+  color: #8c928e;
+}
+
+/* Depth Relight over the player (RelightHandles.jsx): the lights, their stems, the before / after knob */
+.ve-relight-over {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  touch-action: none;
+  /* a light the camera has turned from stays off the picture, not over the panels; the margin keeps an edge handle whole */
+  clip-path: inset(-16px);
+}
+
+.ve-relight-over > * {
+  position: absolute;
+}
+
+.ve-relight-lines {
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ve-relight-pick {
+  inset: 0;
+  cursor: crosshair;
+  pointer-events: auto;
+}
+
+.ve-relight-stem { stroke: rgba(255, 255, 255, 0.75); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.ve-relight-foot { fill: #ffffff; opacity: 0.9; }
+.ve-relight-foot.is-point { fill: none; stroke: #ffffff; stroke-width: 1.4; }
+.ve-relight-aim { stroke-width: 1.4; stroke-dasharray: 6 4; opacity: 0.85; }
+.ve-relight-sun-ray { stroke: rgba(255, 226, 160, 0.55); stroke-width: 1.2; stroke-dasharray: 2 4; }
+
+.ve-relight-h {
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: var(--c, #ffd28a);
+  box-shadow: 0 0 0 1.5px rgba(10, 10, 10, 0.65), 0 0 14px 2px var(--c, #ffd28a);
+  cursor: grab;
+  pointer-events: auto;
+  transition: transform 0.12s;
+}
+.ve-relight-h:hover { transform: scale(1.15); }
+.ve-relight-h:active { cursor: grabbing; }
+.ve-relight-h.is-sel { box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.5px rgba(10, 10, 10, 0.6), 0 0 18px 3px var(--c, #ffd28a); }
+.ve-relight-h.is-sun {
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1a1408;
+}
+
+/* Place Point: the ring it is aimed with */
+.ve-relight-ring {
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--c, #ffd28a);
+  background: radial-gradient(circle, var(--c, #ffd28a) 0 2px, rgba(10, 10, 10, 0.35) 3px);
+  box-shadow: 0 0 0 1px rgba(10, 10, 10, 0.6);
+  cursor: crosshair;
+  pointer-events: auto;
+  transition: transform 0.12s;
+}
+.ve-relight-ring:hover { transform: scale(1.15); }
+.ve-relight-ring.is-sel { box-shadow: 0 0 0 1px rgba(10, 10, 10, 0.6), 0 0 0 3px rgba(255, 255, 255, 0.85); }
+.ve-relight-over.is-picking .ve-relight-h,
+.ve-relight-over.is-picking .ve-relight-ring { pointer-events: none; }
+
+.ve-relight-tag,
+.ve-relight-split-tag {
+  height: 19px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 5px;
+  background: rgba(11, 12, 12, 0.78);
+  color: #edf1ee;
+  font-size: 10.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ve-relight-tag { transform: translate(13px, -50%); }
+.ve-relight-tag.is-left { transform: translate(calc(-100% - 13px), -50%); }
+.ve-relight-split-tag { font-weight: 600; letter-spacing: 0.02em; }
+
+.ve-relight-split-line { stroke: #ffffff; stroke-width: 1.5; }
+.ve-relight-split-knob {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #111111;
+  rotate: 90deg;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+/* Depth Relight's panel (RelightPanel.jsx) */
+.ve-relight-dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18), 0 0 7px var(--c);
+}
+.ve-act-row.ve-relight-row-sel { background: rgba(255, 255, 255, 0.07); color: #ffffff; }
+.ve-relight-looks { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; }
+.ve-relight-look {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #a9b0ad;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.ve-relight-look:hover { background: rgba(255, 255, 255, 0.07); color: #edf1ee; }
+.ve-relight-look.on { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.28); color: #ffffff; }
+.ve-relight-look:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 1px; }
+.ve-relight-light-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ve-relight-light-name { font-size: 12px; font-weight: 600; color: #edf1ee; }
+.ve-relight-light-on { margin-left: auto; font-size: 11px; color: #7c8381; }
+/* the colour: one row beside its label whatever the panel's width (the swatches shrink), the last one the custom colour.
+   The row has to grow itself: .ve-field is a flex row and a row of zero-basis items has no width of its own. */
+.ve-relight-swatches {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 2px;
+}
+.ve-relight-swatch {
+  flex: 0 1 18px;
+  min-width: 10px;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.ve-relight-swatch:hover { transform: scale(1.1); }
+.ve-relight-swatch.on { box-shadow: 0 0 0 2px #151617, 0 0 0 3.5px #ffffff; }
+.ve-relight-swatch-custom { background: conic-gradient(#ff4d4d, #ffd84d, #4dff7a, #4dd8ff, #6a5cff, #ff4dd2, #ff4d4d); }
+.ve-relight-swatch-custom.is-set {
+  background: radial-gradient(circle, var(--c) 0 46%, transparent 49%), conic-gradient(#ff4d4d, #ffd84d, #4dff7a, #4dd8ff, #6a5cff, #ff4dd2, #ff4d4d);
+}
+.ve-field[data-relight-colour] { flex-wrap: wrap; row-gap: 0; }
+.ve-relight-picker { flex: 0 0 100%; min-width: 0; margin: 4px 0 8px; }
+
 .ve-player-info-time {
   font-size: 12px;
   color: #555;
@@ -3818,6 +4090,12 @@ body.gl-tablet .ve-tl-ripple-btn {
 .ve-scene-fold.is-folded { transform: rotate(-90deg); }
 .ve-channel-label-child .ve-channel-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ve-channel-label-built, .ve-track-row-built { cursor: pointer; }
+.ve-channel-label-built .ve-channel-name-wrap { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.ve-channel-label-built.is-html .ve-channel-name,
+.ve-channel-label-child.is-html .ve-channel-name { color: #a7f3d0; }
+.ve-channel-html-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; color: #34d399; }
+.ve-channel-btn-html { color: #34d399; padding: 3px; }
+.ve-channel-btn-html:hover { color: #a7f3d0; background: rgba(52, 211, 153, 0.14); }
 .ve-scene-built-bar { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
 .ve-channel-label-camera .ve-channel-type {
   color: #7e7460;
@@ -4260,6 +4538,22 @@ body.gl-tablet .ve-tl-ripple-btn {
   background: #24292b;
   color: var(--text-primary);
   border-color: #4b5255;
+}
+
+.ve-model-file.is-html {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.ve-model-file-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  padding: 0;
+  color: #34d399;
+}
+.ve-model-file-btn.ve-model-file-icon-btn:hover {
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.14);
 }
 
 /* A 3D model clip: one centred glyph, no text. There is no frame to show until the
@@ -4722,6 +5016,14 @@ body.gl-tablet .ve-tl-ripple-btn {
   /* The name sits directly on the thumbnail now, so it carries its own contrast
      instead of a pill that would box in every clip. */
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+/* An AR layer's footage: a globe before its name. */
+.ve-clip-ar-icon {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 4px;
+  color: #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8));
 }
 
 /* Badges + length, pinned right. */
@@ -7706,7 +8008,9 @@ button.ve-clip-proxy-toggle.ve-clip-proxy-badge--orig:hover {
   transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 
-.ve-kf-track-row-active .ve-kf-row-remove-btn {
+.ve-kf-track-row-active .ve-kf-row-remove-btn,
+.ve-kf-track-row:hover .ve-kf-row-remove-btn,
+.ve-kf-track-row:focus-within .ve-kf-row-remove-btn {
   visibility: visible;
   pointer-events: auto;
 }
@@ -7755,11 +8059,6 @@ button.ve-clip-proxy-toggle.ve-clip-proxy-badge--orig:hover {
 
 .ve-kf-track-row-hidden .ve-kf-timeline-bar {
   opacity: 0.35;
-}
-
-.ve-kf-track-row-hidden:hover .ve-kf-row-remove-btn {
-  visibility: visible;
-  pointer-events: auto;
 }
 
 /* Its ƒx only holds the slot, unless a parked expression is worth showing.
@@ -12350,6 +12649,15 @@ background: #121212f0;
   transition: width 180ms ease;
 }
 
+/* A 3D Scene loading with no exact count (WorldLoadBadge: lighting / shaders / frame):
+   transform-only GPU-composited sweep so the bar keeps moving smoothly while WebGPU compiles shaders. */
+.ve-render-progress-fill.is-indeterminate {
+  width: 35%;
+  will-change: transform;
+  animation: ve-world-load-sweep 1.25s cubic-bezier(0.645, 0.045, 0.355, 1) infinite;
+}
+@keyframes ve-world-load-sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
 /* The job as a checklist under the bar: every step of the render in order, so
    the whole plan is visible and a long step is obviously a step rather than a
    hang. One row per step; only the running row carries live detail. */
@@ -15584,10 +15892,20 @@ button:focus-visible {
    layer, and loading is the answer only when the user already has a map. */
 .ve-fx-depthmap-or {
   display: flex;
+  flex-wrap: wrap;   /* two pills (map + video) do not fit a narrow inspector: wrap, never clip */
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+/* The busy line, with Cancel at its end while a video depth bake runs. */
+.ve-fx-depthmap-busy {
+  display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
+.ve-fx-depthmap-busy > .ve-fx-hint { flex: 1 1 auto; min-width: 0; }
 
 .ve-fx-depthmap-or > span {
   font-size: 10.5px;
@@ -16490,6 +16808,10 @@ body.ve-layer-picking .ve-timeline-clip:hover {
 /* A stack that sits among field rows (whose parent gap is zeroed): its own margins. */
 .ve-act-stack.ve-act-stack--flow { margin: 8px 0 6px; }
 
+/* An AR layer's PHONE DATA: read-only facts, listed close together. */
+.ve-editor-panel .glvr-section-body .ve-act-stack.ve-act-stack.ve-act-stack--facts { gap: 0; }
+.ve-act-stack--facts .ve-act-info { min-height: 28px; }
+
 .ve-act-summary {
   font-size: 12px;
   line-height: 1.5;
@@ -17115,6 +17437,9 @@ body.ve-layer-picking .ve-timeline-clip:hover {
   gap: 6px;
   padding: 6px 8px;
 }
+
+/* A PRO template's badge (16px) sits in the 14px name line without growing the row: badged and plain cards match. */
+.ve-preset-card-meta .ve-fx-pro-badge { margin-block: -1px; }
 
 .ve-preset-card-name {
   font-size: 11.5px;
@@ -17879,6 +18204,21 @@ color: var(--accent, #33efab);
   color: var(--text-muted);
 }
 .ve-nav-layer.selected .ve-nav-glyph { background: rgba(237, 241, 238, 0.2); color: #edf1ee; }
+.ve-nav-layer.is-html .ve-nav-glyph { background: rgba(52, 211, 153, 0.16); color: #34d399; }
+.ve-nav-html-btn {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #34d399;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ve-nav-html-btn:hover { background: rgba(52, 211, 153, 0.14); color: #a7f3d0; }
 .ve-nav-name {
   flex: 1;
   min-width: 0;
@@ -24576,6 +24916,23 @@ color: var(--accent, #33efab);
 .vrs-dup-name { font-size: 13px; font-weight: 600; color: var(--m-txt2); }
 .vrs-dup-txt .vrs-hint { margin-top: 2px; }
 .vrs-dup .vrs-sw { margin-left: auto; }
+/* (away) "Only when I'm away" sits right under the board switch, as one group of after-render choices; its minutes are the app's
+   PopoverSelect, boxed like the modal's selects */
+.vrs-dup + .vrs-away { margin-top: -6px; padding-top: 0; border-top: 0; }
+.vrs-away-min { margin-left: auto; flex-shrink: 0; }
+.vrs-away-min + .vrs-sw { margin-left: 0; }
+.vrs-away-min .ve-field { display: block; min-width: 0; min-height: 0; border: 0; }
+.vrs-away-min .ve-popsel-ctl {
+  position: relative; display: flex; align-items: center; width: 84px; height: 28px; overflow: visible;
+  border: 1px solid var(--m-inset-border); border-radius: 7px; background: var(--m-inset); transition: border-color 0.14s;
+}
+.vrs-away-min .ve-popsel-ctl:hover { border-color: var(--m-border-hi); background: var(--m-inset); }
+.vrs-away-min .ve-popsel-ctl.open, .vrs-away-min .ve-popsel-ctl:focus-within { border-color: var(--accent); background: var(--m-inset); }
+.vrs-away-min .ve-popsel-btn {
+  flex: 1; min-width: 0; height: 100%; padding: 0 24px 0 10px; justify-content: flex-start; text-align: left;
+  font-size: 12px; font-weight: 600; color: var(--m-txt2); background: none; border: 0;
+}
+.vrs-away-min .ve-popsel-ctl > svg { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--m-txt4); pointer-events: none; }
 
 /* two-column option grid */
 .vrs-grid {
@@ -24675,9 +25032,8 @@ color: var(--accent, #33efab);
 
 /* ── Camera: movement type + rig ───────────────────────────────────────────── */
 .ve-cam-mode-seg {
-  display: flex; gap: 3px; padding: 3px; margin-bottom: 6px;
+  display: flex; gap: 3px; margin-bottom: 6px;
   background: rgba(0, 0, 0, 0.25); border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
 }
 .ve-cam-mode-seg button {
   flex: 1; padding: 5px 4px; font-size: 11px; border: 0; border-radius: 5px;
@@ -27072,27 +27428,7 @@ color: var(--accent, #33efab);
    it. One group of sections is shown at a time; the wrappers of the others are
    display:none (their sections render collapsed, so nothing heavy mounts). */
 .ve-ltab-group { display: contents; }
-.ve-editor-panel-ltabbed[data-ltab="layer"] .ve-ltab-group:not([data-ltab="layer"]),
-.ve-editor-panel-ltabbed[data-ltab="time"] .ve-ltab-group:not([data-ltab="time"]),
-.ve-editor-panel-ltabbed[data-ltab="anim"] .ve-ltab-group:not([data-ltab="anim"]),
-.ve-editor-panel-ltabbed[data-ltab="animators"] .ve-ltab-group:not([data-ltab="animators"]),
-.ve-editor-panel-ltabbed[data-ltab="pos"] .ve-ltab-group:not([data-ltab="pos"]),
-.ve-editor-panel-ltabbed[data-ltab="design"] .ve-ltab-group:not([data-ltab="design"]),
-.ve-editor-panel-ltabbed[data-ltab="color"] .ve-ltab-group:not([data-ltab="color"]),
-.ve-editor-panel-ltabbed[data-ltab="fx"] .ve-ltab-group:not([data-ltab="fx"]),
-.ve-editor-panel-ltabbed[data-ltab="mask"] .ve-ltab-group:not([data-ltab="mask"]),
-.ve-editor-panel-ltabbed[data-ltab="track"] .ve-ltab-group:not([data-ltab="track"]),
-.ve-editor-panel-ltabbed[data-ltab="d3"] .ve-ltab-group:not([data-ltab="d3"]),
-.ve-editor-panel-ltabbed[data-ltab="render"] .ve-ltab-group:not([data-ltab="render"]),
-.ve-editor-panel-ltabbed[data-ltab="sound"] .ve-ltab-group:not([data-ltab="sound"]),
-.ve-editor-panel-ltabbed[data-ltab="p-emit"] .ve-ltab-group:not([data-ltab="p-emit"]),
-.ve-editor-panel-ltabbed[data-ltab="p-look"] .ve-ltab-group:not([data-ltab="p-look"]),
-.ve-editor-panel-ltabbed[data-ltab="p-motion"] .ve-ltab-group:not([data-ltab="p-motion"]),
-.ve-editor-panel-ltabbed[data-ltab="p-forces"] .ve-ltab-group:not([data-ltab="p-forces"]),
-.ve-editor-panel-ltabbed[data-ltab="p-collide"] .ve-ltab-group:not([data-ltab="p-collide"]),
-.ve-editor-panel-ltabbed[data-ltab="p-fluid"] .ve-ltab-group:not([data-ltab="p-fluid"]),
-.ve-editor-panel-ltabbed[data-ltab="p-prox"] .ve-ltab-group:not([data-ltab="p-prox"]),
-.ve-editor-panel-ltabbed[data-ltab="p-solver"] .ve-ltab-group:not([data-ltab="p-solver"]) { display: none; }
+.ve-ltab-group[hidden] { display: none; }
 
 .ve-editor-panel.ve-editor-panel-ltabbed {
   display: grid;
@@ -27688,6 +28024,17 @@ color: var(--accent, #33efab);
 .ve-scene-panel .ve-kf-panel-header .glvr-section-title { cursor: default !important; }
 .ve-scene-panel .ve-kf-panel-header .glvr-section-chevron { display: none; }
 .ve-scene-group-fill { flex: 1 1 auto; }
+/* An open object's name is the group title, and an imported file's name can be a sentence: one line, cut with an ellipsis. */
+.ve-scene-group-head { min-width: 0; }
+.ve-scene-group-head .glvr-section-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ve-scene-group-head > :not(.glvr-section-title) { flex-shrink: 0; }
+.ve-scene-group-head > .ve-scene-group-fill { flex: 1 1 0; min-width: 0; }
 
 /* Preset row: the Look / Move preset, its edited (revert) dot, Browse, Save. */
 .ve-scene-preset-wrap {
@@ -28129,7 +28476,6 @@ label.ve-scene-row { margin: 6px -6px 0; }
 /* Maps: the light map, the camera move, the focus pad. */
 .ve-scene-map {
   position: relative;
-  margin: 8px 0 4px;
   border-radius: 8px;
   background: #111314;
   border: 1px solid #1f2325;
@@ -28221,6 +28567,34 @@ label.ve-scene-row { margin: 6px -6px 0; }
 .ve-cam-map-axis { cursor: move; }
 .ve-cam-map-gizmo { opacity: 0.4; transition: opacity 0.16s cubic-bezier(0.45, 0, 0.2, 1); }
 .ve-cam-map:hover .ve-cam-map-gizmo { opacity: 0.9; }
+.ve-cam-map-ring { cursor: ew-resize; }
+/* Move / Rotate for the gizmo, top left (the key count is top right). */
+.ve-cam-map-tools {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  display: flex;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 6px;
+  background: #181b1d;
+}
+.ve-cam-map-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #7d8582;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ve-cam-map-tools button:hover { color: #d4d8d6; }
+.ve-cam-map-tools button[aria-pressed="true"] { background: #2b3034; color: #eef2f0; }
 /* Capture keys and the key stepper sit on the map's bottom edge, in the Presets button's look. */
 .ve-cam-map-over {
   position: absolute;
@@ -28241,15 +28615,15 @@ label.ve-scene-row { margin: 6px -6px 0; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  height: 20px;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: #1f2326;
   color: #d4d8d6;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 10px;
+  font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
@@ -28378,8 +28752,12 @@ label.ve-scene-row { margin: 6px -6px 0; }
 .ve-world-final-btn.on i { background: #35d6a0; }
 .ve-world-final-status { font-size: 12px; color: #8a8a93; font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
 .ve-world-final-status[data-done="1"] { color: #35d6a0; }
-/* A 3D Scene that is loading (WorldLoadBadge): status toast stays out of the pointer's way. */
+/* A 3D Scene that is loading (WorldLoadBadge): progress bar / status toast stays out of the pointer's way. */
+.ve-render-progress.ve-world-load,
 .ve-rec-toast.ve-world-load { pointer-events: none; }
+.ve-rec-toast.ve-world-sim-proxy-notice { pointer-events: auto; gap: 8px; font-size: 11.5px; color: #d8dee7; }
+.ve-world-sim-proxy-btn { padding: 2px 8px; border-radius: 5px; border: 1px solid rgba(53, 214, 160, 0.45); background: rgba(53, 214, 160, 0.14); color: #b8f2dc; font-size: 11px; font-weight: 500; cursor: pointer; }
+.ve-world-sim-proxy-btn:hover { background: rgba(53, 214, 160, 0.24); }
 @keyframes ve-world-load-in { from { opacity: 0; } to { opacity: 1; } }
 /* A 3D Scene on the WebGL engine, or with no WebGPU: said where the Scene would draw, and in the Scene panel with the switch
    (WorldNeedsWebGpu.jsx). Over the preview it stays out of the pointer's way, so the 2D layers around it can still be picked. */
@@ -28404,12 +28782,28 @@ label.ve-scene-row { margin: 6px -6px 0; }
 .ve-world-webgpu.is-preview .ve-world-webgpu-actions { justify-content: center; }
 .ve-world-webgpu .ve-world-webgpu-switch { padding: 6px 14px; font-size: 12px; }
 .ve-world-final-pop { position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 200; width: 280px; max-height: 70vh; overflow: auto; padding: 10px 12px; border-radius: 10px; background: #1b1b1f; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.ve-world-draft-pop { width: 248px; padding: 8px; }
+.ve-world-draft-list { display: flex; flex-direction: column; gap: 4px; }
+.ve-world-draft-opt {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left;
+  padding: 7px 9px; border-radius: 7px; border: 1px solid transparent; background: transparent;
+  color: #c8cbd2; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+}
+.ve-world-draft-opt:hover { background: rgba(255, 255, 255, 0.05); color: #fff; }
+.ve-world-draft-opt.on { background: rgba(53, 214, 160, 0.1); border-color: rgba(53, 214, 160, 0.45); color: #fff; }
+.ve-world-draft-opt-head { display: flex; align-items: center; gap: 7px; }
+.ve-world-draft-opt-head i { width: 6px; height: 6px; border-radius: 50%; background: #5b5b64; flex: none; }
+.ve-world-draft-opt.on .ve-world-draft-opt-head i { background: #35d6a0; }
+.ve-world-draft-opt-label { font-size: 12px; font-weight: 600; line-height: 1.2; }
+.ve-world-draft-opt-desc { font-size: 11px; line-height: 1.3; color: #8c9099; padding-left: 13px; }
+.ve-world-draft-opt.on .ve-world-draft-opt-desc { color: #b5bcc6; }
+.ve-world-draft-note { margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, 0.06); font-size: 10.5px; line-height: 1.35; color: #7e828c; }
 .ve-world-quality.ve-editor-panel { display: block; width: auto; height: auto; min-width: 0; padding: 0; border: 0; background: none; overflow: visible; }
 .vrs-world .ve-world-quality { margin-top: 10px; }
 .ve-world-final-link { padding: 0; border: 0; background: none; color: #74ceae; font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .ve-world-final-link:hover { color: #a2e6cc; }
 
-.vrs-world-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.vrs-world-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 4px; }
 .vrs-world-row .vrs-btn.on { color: #fff; border-color: #35d6a0; }
 
 /* An object's nodes in the Scene panel: the app's own rows, with a gutter for the wires. */
@@ -28438,6 +28832,18 @@ label.ve-scene-row { margin: 6px -6px 0; }
 .ve-world-node.is-off .ve-scene-row-name { opacity: 0.45; }
 .ve-world-node-more { align-self: flex-start; }
 .ve-rig-obj-nodes { margin-left: auto; }
+.ve-rig-obj-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.ve-rig-obj-end .ve-rig-obj-nodes { margin-left: 4px; }
+.ve-rig-obj-row.is-html .ve-rig-obj-ic { color: #34d399; }
+.ve-rig-obj-row.is-html .ve-rig-obj-name { color: #d1fae5; }
+.ve-rig-html-btn { color: #34d399; }
+.ve-rig-html-btn:hover { background: rgba(52, 211, 153, 0.14); color: #a7f3d0; }
 
 /* The preview's Final traces otherwise than the render (renderProfile.js traceDifferences): a dot on the quality button's corner and a
    line in its popover, and the same line in the Render dialog. */
@@ -28928,3 +29334,911 @@ label.ve-scene-row { margin: 6px -6px 0; }
 .tk-var-act-btn:disabled { opacity: 0.25; cursor: default; }
 .tk-ghost-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .tk-ghost-pair .ve-act-ghost { height: 27px; font-size: 11px; }
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   EXPAND VIEW LIGHTBOX (Video Editor — Desktop & Mobile)
+   - Single [ ] toggle in .ve-player-info-right (no duplicate corner button)
+   - Exact dotted editor canvas, zero button plaques, zero video border highlights
+   - Left: Select/Camera block · Center: Player controls · Right: Zoom/Reset/Time/Ratio/Collapse
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+.ve-expand-toggle {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: #b4bcb8;
+}
+.ve-expand-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.ve-expand-toggle:focus,
+.ve-expand-toggle:focus-visible {
+  outline: none;
+}
+
+.ve-mobile-zoom-reset {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #edf1ee;
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ve-mobile-zoom-reset:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+body.ve-preview-expanded {
+  overflow: hidden;
+}
+
+.ve-container.ve-preview-expanded .ve-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  padding: 0;
+  margin: 0;
+  gap: 0;
+  background-color: var(--bg-primary, #111111);
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.15) 1px, transparent 1px);
+  background-position: 0 0;
+  background-size: 15px 15px;
+}
+
+.ve-player-wrap.is-expanded {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "top"
+    "view"
+    "bar";
+  width: 100%;
+  height: 100%;
+  gap: 0;
+  align-items: stretch;
+  justify-items: stretch;
+}
+
+.ve-expand-top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 6px 24px 0;
+  background: transparent;
+  border: 0;
+}
+.ve-expand-top-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.ve-expand-top-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #edf1ee;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 24vw;
+}
+.ve-expand-top-sep {
+  color: #5e6562;
+  flex: none;
+}
+.ve-expand-top-status {
+  font-size: 12px;
+  color: #9ea6a2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40vw;
+}
+.ve-expand-top-hint {
+  margin-left: auto;
+  color: #7b837f;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ve-expand-exit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: #b4bcb8;
+  font-size: 12px;
+  font-weight: 500;
+  flex: none;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.ve-expand-exit-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.ve-player-wrap.is-expanded .ve-player-viewport {
+  grid-area: view;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 24px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* Raw, borderless video in Expanded View (ZERO glowing boundary rings or frame borders) */
+.ve-player-wrap.is-expanded .ve-player-frame {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+.ve-player-wrap.is-expanded .ve-cam-capture-overlay.armed {
+  box-shadow: none;
+}
+
+/* Plaque-free bottom bar: Left tools · Dead-center player buttons · Right zoom/time/ratio/collapse */
+.ve-player-wrap.is-expanded .ve-player-info {
+  grid-area: bar;
+  margin: 0;
+  padding: 8px 24px 14px;
+  width: 100%;
+  height: auto;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.ve-player-wrap.is-expanded .ve-expand-tools {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.ve-player-wrap.is-expanded .ve-player-info-controls {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+}
+.ve-player-wrap.is-expanded .ve-player-info-right {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  gap: 8px;
+}
+.ve-player-wrap.is-expanded .ve-transport-play {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #edf1ee;
+  color: #0b0d0e;
+  margin: 0 3px;
+}
+.ve-player-wrap.is-expanded .ve-transport-play:hover {
+  background: #ffffff;
+  color: #0b0d0e;
+}
+.ve-player-wrap.is-expanded .ve-expand-toggle {
+  order: 99;
+}
+
+.ve-expand-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.ve-expand-touch-seg {
+  display: none;
+}
+.ve-expand-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a4aaa6;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.ve-expand-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+.ve-expand-tool-btn[aria-pressed="true"] {
+  background: #282d31;
+  color: #ffffff;
+}
+.ve-expand-tool-btn:not(.is-cam)[aria-pressed="true"] svg {
+  color: #a78bfa;
+}
+.ve-expand-tool-btn.is-cam[aria-pressed="true"] svg {
+  color: #d2ba83;
+}
+.ve-expand-tool-btn.is-icon {
+  width: 28px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+}
+.ve-expand-tool-btn.is-capture[aria-pressed="true"] {
+  background: rgba(51, 239, 171, 0.15);
+  border-color: rgba(51, 239, 171, 0.4);
+  color: var(--accent, #33efab);
+}
+
+/* Portrait Mobile Expanded View (<= 640px) */
+@media (max-width: 640px) {
+  .ve-player-wrap.is-expanded .ve-player-viewport {
+    padding: 8px;
+  }
+  .ve-player-wrap.is-expanded .ve-player-frame {
+    border-radius: 4px;
+  }
+  .ve-player-wrap.is-expanded .ve-zoom-controls,
+  .ve-player-wrap.is-expanded .ve-ratio-select-wrap,
+  .ve-player-wrap.is-expanded .ve-project-settings-btn,
+  .ve-player-wrap.is-expanded .ve-transport-loop {
+    display: none;
+  }
+  .ve-player-wrap.is-expanded .ve-mobile-zoom-reset {
+    display: inline-flex;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-touch-seg {
+    display: inline-flex;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-top {
+    height: 40px;
+    padding: 4px 12px 0;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-top-title,
+  .ve-player-wrap.is-expanded .ve-expand-top-sep,
+  .ve-player-wrap.is-expanded .ve-expand-top-hint {
+    display: none;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-top-status {
+    max-width: 68vw;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-exit-btn {
+    margin-left: auto;
+  }
+  .ve-player-wrap.is-expanded .ve-player-info {
+    padding: 6px 12px 12px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    row-gap: 8px;
+    column-gap: 6px;
+  }
+  .ve-player-wrap.is-expanded .ve-player-info-controls {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+  }
+  .ve-player-wrap.is-expanded .ve-player-info-right {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    gap: 4px;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-tools {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+}
+
+/* Landscape Phone Expanded View (max-height <= 460px) */
+@media (max-height: 460px) {
+  .ve-player-wrap.is-expanded .ve-player-viewport {
+    padding: 6px 12px;
+  }
+  .ve-player-wrap.is-expanded .ve-zoom-controls,
+  .ve-player-wrap.is-expanded .ve-ratio-select-wrap,
+  .ve-player-wrap.is-expanded .ve-project-settings-btn {
+    display: none;
+  }
+  .ve-player-wrap.is-expanded .ve-mobile-zoom-reset {
+    display: inline-flex;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-top {
+    height: 34px;
+    padding: 2px 12px 0;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-top-hint {
+    display: none;
+  }
+  .ve-player-wrap.is-expanded .ve-expand-exit-btn {
+    margin-left: auto;
+    height: 26px;
+  }
+  .ve-player-wrap.is-expanded .ve-player-info {
+    padding: 4px 12px 6px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   MULTI-CAMERA ("Мультикамера"): Header Dropdown (Variant A), Delete Confirm,
+   Timeline Clip Chip, Render Settings Cameras section, and Sequential Queue Bar
+   ═══════════════════════════════════════════════════════════════════════════════ */
+.ve-scene-panel > .ve-selection-header.ve-cam-multi-header,
+.ve-cam-multi-header {
+  position: relative;
+  overflow: visible;
+}
+.ve-cam-panel .ve-cam-move > .ve-scene-group-body {
+  padding-top: 8px;
+}
+.ve-cam-panel .ve-cam-move .ve-cam-mode-seg {
+  margin-top: 0;
+}
+.ve-mc-copy {
+  min-width: 0;
+}
+.ve-mc-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary, #edf1ee);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.13s ease;
+}
+.ve-mc-trigger:hover {
+  background: rgba(210, 186, 131, 0.14);
+}
+.ve-mc-trigger-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ve-mc-trigger-idx {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(210, 186, 131, 0.16);
+  color: #d2ba83;
+  font-size: 10px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ve-mc-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: auto;
+}
+.ve-mc-head-btn {
+  width: 22px;
+  height: 24px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a4aaa6;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ve-mc-head-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.ve-mc-head-btn.is-danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+}
+.ve-mc-head-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.ve-mc-head-btn.is-add {
+  width: auto;
+  padding: 0 7px;
+  gap: 3px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: #d2ba83;
+  background: rgba(210, 186, 131, 0.14);
+  border: 1px solid rgba(210, 186, 131, 0.34);
+}
+.ve-mc-head-btn.is-add:hover {
+  background: rgba(210, 186, 131, 0.24);
+  color: #fff5da;
+}
+
+/* Variant A Header Dropdown Popover */
+.ve-mc-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 8px;
+  right: 8px;
+  z-index: 120;
+  border-radius: 9px;
+  background: #181a1d;
+  border: 1px solid rgba(218, 220, 224, 0.14);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.78);
+  overflow: hidden;
+}
+.ve-mc-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-bottom: 1px solid #222528;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #828986;
+}
+.ve-mc-pop-list {
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+.ve-mc-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+.ve-mc-pop-row.is-editing {
+  padding: 3px 4px;
+}
+.ve-mc-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(210, 186, 131, 0.45);
+  background: #101214;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.ve-mc-pop-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #c7ceca;
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ve-mc-pop-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+.ve-mc-pop-item.is-on {
+  background: rgba(210, 186, 131, 0.16);
+  color: #f6e7c2;
+  font-weight: 600;
+}
+.ve-mc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3b4043;
+  flex: none;
+}
+.ve-mc-pop-item.is-on .ve-mc-dot {
+  background: #d2ba83;
+}
+.ve-mc-pop-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ve-mc-pop-sub {
+  margin-left: auto;
+  flex: none;
+  font-size: 10px;
+  color: #828986;
+  font-variant-numeric: tabular-nums;
+}
+.ve-mc-row-acts {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  opacity: 0.78;
+  transition: opacity 0.12s ease;
+}
+.ve-mc-pop-row:hover .ve-mc-row-acts {
+  opacity: 1;
+}
+.ve-mc-mini-ico {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #aeb6b2;
+  cursor: pointer;
+}
+.ve-mc-mini-ico:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.ve-mc-mini-ico.is-danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+}
+.ve-mc-mini-ico:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+.ve-mc-pop-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 6px;
+  border-top: 1px solid #222528;
+  background: #141618;
+}
+.ve-mc-pop-cta {
+  height: 27px;
+  border-radius: 6px;
+  border: 1px solid #2b3033;
+  background: #1c1f22;
+  color: #dfe6e3;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.ve-mc-pop-cta:hover {
+  background: #262a2e;
+  color: #ffffff;
+}
+.ve-mc-pop-cta.is-primary {
+  border-color: rgba(210, 186, 131, 0.36);
+  background: rgba(210, 186, 131, 0.15);
+  color: #f6e7c2;
+}
+.ve-mc-pop-cta.is-primary:hover {
+  background: rgba(210, 186, 131, 0.24);
+}
+.ve-mc-pop-render {
+  grid-column: 1 / -1;
+  height: 27px;
+  border-radius: 6px;
+  border: 1px solid rgba(51, 239, 171, 0.3);
+  background: rgba(51, 239, 171, 0.09);
+  color: var(--accent, #33efab);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.ve-mc-pop-render:hover {
+  background: rgba(51, 239, 171, 0.17);
+}
+
+/* Delete Camera Confirmation Modal (matches .vrs-modal) */
+.ve-mc-confirm-overlay {
+  z-index: 12000;
+}
+.ve-mc-confirm {
+  width: min(400px, 100%);
+  border-radius: 14px;
+  background: var(--m-surface, #16181a);
+  border: 1px solid var(--m-border, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 28px 84px rgba(0, 0, 0, 0.78);
+  overflow: hidden;
+}
+.ve-mc-confirm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 18px 16px;
+}
+.ve-mc-confirm-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.14);
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.28);
+}
+.ve-mc-confirm-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.ve-mc-confirm-copy strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--m-txt1, #f3f5f4);
+}
+.ve-mc-confirm-copy p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--m-txt3, #a4a8b0);
+  line-height: 1.45;
+}
+.ve-mc-confirm-copy b {
+  color: #f6e7c2;
+  font-weight: 600;
+}
+.ve-mc-confirm-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--m-line, #222528);
+}
+.ve-mc-confirm-danger {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #dc2626;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.ve-mc-confirm-danger:hover {
+  background: #ef4444;
+}
+
+/* Timeline gold Camera clip chip tint */
+.mc-clip-chip {
+  border-color: rgba(210, 186, 131, 0.42);
+  color: #f6e7c2;
+}
+.mc-clip-chip .tk-clip-chip-idx {
+  color: #d2ba83;
+}
+.mc-clip-chip-step {
+  color: #e6d4a8;
+}
+.mc-pop-dot.on {
+  background: #d2ba83;
+}
+
+/* Render Settings Modal — Multi-Camera section (native .vrs-* tokens) */
+.vrs-cams {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vrs-cams-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vrs-cams-head .vrs-lbl {
+  margin-bottom: 0;
+}
+.vrs-cams-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.vrs-cams-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--m-txt3, #a4a8b0);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vrs-cams-link:hover {
+  color: var(--accent, #33efab);
+}
+.vrs-cam-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--m-inset-border);
+  background: var(--m-inset);
+  max-height: 150px;
+  overflow-y: auto;
+}
+.vrs-cam-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.vrs-cam-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.vrs-cam-row input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent, #33efab);
+  cursor: pointer;
+  flex: none;
+}
+.vrs-cam-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m-txt1, #edf1ee);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vrs-cam-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(210, 186, 131, 0.16);
+  color: #d2ba83;
+  font-size: 9.5px;
+  font-weight: 650;
+}
+.vrs-cam-file {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--m-txt5, #828986);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52%;
+}
+
+/* Sequential Camera Queue strip inside .ve-top-notices */
+.ve-cam-queue {
+  gap: 6px;
+}
+.ve-cam-queue-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ve-cam-queue-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 10.5px;
+  color: #9ea6a2;
+  font-variant-numeric: tabular-nums;
+}
+.ve-cam-queue-chip.is-running {
+  border-color: rgba(210, 186, 131, 0.4);
+  background: rgba(210, 186, 131, 0.14);
+  color: #f6e7c2;
+}
+.ve-cam-queue-chip.is-done {
+  border-color: rgba(51, 239, 171, 0.35);
+  color: var(--accent, #33efab);
+}
+.ve-cam-queue-chip.is-failed {
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+.ve-cam-queue-chip.is-cancelled {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+/* ── Object Takes: the take mark beside a setting (ObjectTakeMark.jsx; html/INTERFACE/object-takes-lab, picked 2026-11-28) ──
+   Sized like the keyframe stopwatch; dim until its field (or Scene row) is hovered, full when a take has the setting. */
+.ot-take-mark {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.45;
+  cursor: pointer;
+  transition: color 0.12s, background-color 0.12s, opacity 0.12s;
+}
+.ve-field:hover .ot-take-mark, .ve-field-label-row:hover .ot-take-mark, .ot-take-mark:focus-visible { opacity: 1; }
+.ot-take-mark:hover { opacity: 1; color: var(--text-primary); background: rgba(255, 255, 255, 0.06); }
+.ot-take-mark.is-on { opacity: 1; color: #edf1ee; }
+.ot-take-mark svg { width: 12px; height: 12px; }
+/* filled = the cards tinted under their white outline (a solid fill merges the three cards into one bar at 12 px) */
+.ot-take-mark.is-on .ot-g-card,
+.ot-field-ic .ot-g-card { fill: currentColor; fill-opacity: 0.38; }
+/* the mark needs ~20 px in the label row: a three-option segmented control gives 2 px of padding per button for it */
+.ve-field:has(.ot-take-mark) > .ve-field-segmented .ve-field-seg-btn { padding: 0 6px; }
+/* in a Scene row: hidden until the row is hovered, always shown when a take has it */
+.ve-scene-row .ot-take-mark { opacity: 0; }
+.ve-scene-row:hover .ot-take-mark, .ve-scene-row:focus-within .ot-take-mark, .ve-scene-row .ot-take-mark.is-on { opacity: 1; }
+.ot-field-menu { min-width: 184px; }
+.ot-field-menu .ve-context-icon svg { width: 12px; height: 12px; }
+.ot-field-menu .ve-context-item-active { cursor: default; }

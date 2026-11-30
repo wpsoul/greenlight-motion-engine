@@ -53,8 +53,8 @@ caustics or subsurface realism — or for the whole film when the user asks for 
 - [The defaults: never and prefer](#the-defaults-never-and-prefer): [never](#never)
 - [Turn it on and write a scene](#turn-it-on-and-write-a-scene)
 - [Filming the Scene with the Camera layer](#filming-the-scene-with-the-camera-layer): [units and axes](#units-and-axes), [free move](#a-free-move-a-push-in-with-a-slight-orbit-and-a-focus-pull), [path move](#a-path-move-a-crane-and-orbit-round-an-object), [rig](#a-rig-a-built-in-camera-rig-round-an-object-and-a-saved-preset), [zoom](#a-zoom-onto-a-scene-object-and-back), [from scene.camera](#from-scenecamera-to-the-camera-layer), [check the framing](#check-the-framing-without-a-final)
-- [The scene format](#the-scene-format): [materials](#materials), [glass and liquids](#glass-and-liquids), [cloth](#cloth-fabric), [glowing surfaces](#glowing-surfaces), [procedural materials](#procedural-materials), [texture graphs](#texture-graphs-smart-materials-with-wear-and-dirt-graph), [animated materials](#animated-materials-edge-glow-live-noise-beam-sweep-graph-presets), [`translucency` and `subsurface`](#light-through-a-sheet-light-into-a-body-translucency-and-subsurface), [`iridescence`, `metal`, `anisotropy`, `roundEdges`](#thin-film-real-metals-brushed-metal-round-edges-iridescence-metal-anisotropy-roundedges), [car paint, dust, toon](#car-paint-dust-and-toon-flakes-coatbump-dust-toon), [the material library](#the-material-library-preset), [`displacement`](#real-relief-from-a-height-displacement), [`reveal`](#a-surface-that-comes-and-goes-reveal), [objects and graphs](#objects-and-graphs-blender-outside-houdini-inside)
-- [Lights in the scene](#lights-in-the-scene): [kelvin, watts, lumens, IES](#light-in-a-lighting-designers-units-kelvin-power-lumens-ies), [highlight placement](#put-the-highlight-where-you-want-it-highlight), [studio presets](#studio-presets-type-studio), [light and shadow linking](#which-light-reaches-what-tags-light-linking-and-shadow-linking), [light mix and passes](#light-mix-and-light-passes-looklightmix-renderlightpasses), [ray visibility and holdouts](#what-each-kind-of-ray-sees-visibility-holdout), [render passes and masks](#render-passes-and-masks-renderpasses-lookpassmix-world-mattes)
+- [The scene format](#the-scene-format): [materials](#materials), [glass and liquids](#glass-and-liquids), [cloth](#cloth-fabric), [glowing surfaces](#glowing-surfaces), [procedural materials](#procedural-materials), [texture graphs](#texture-graphs-smart-materials-with-wear-and-dirt-graph), [animated materials](#animated-materials-edge-glow-live-noise-beam-sweep-graph-presets), [`translucency` and `subsurface`](#light-through-a-sheet-light-into-a-body-translucency-and-subsurface), [`iridescence`, `metal`, `anisotropy`, `roundEdges`](#thin-film-real-metals-brushed-metal-round-edges-iridescence-metal-anisotropy-roundedges), [metallic flake paint, dust, toon](#metallic-flake-paint-dust-and-toon-flakes-coatbump-dust-toon), [the material library](#the-material-library-preset), [`displacement`](#real-relief-from-a-height-displacement), [`reveal`](#a-surface-that-comes-and-goes-reveal), [objects and graphs](#objects-and-graphs-blender-outside-houdini-inside)
+- [Lights in the scene](#lights-in-the-scene): [a lamp in the set](#calm-soft-light-from-a-lamp-in-the-set), [kelvin, watts, lumens, IES](#light-in-a-lighting-designers-units-kelvin-power-lumens-ies), [highlight placement](#put-the-highlight-where-you-want-it-highlight), [studio presets](#studio-presets-type-studio), [light and shadow linking](#which-light-reaches-what-tags-light-linking-and-shadow-linking), [light mix and passes](#light-mix-and-light-passes-looklightmix-renderlightpasses), [ray visibility and holdouts](#what-each-kind-of-ray-sees-visibility-holdout), [render passes and masks](#render-passes-and-masks-renderpasses-lookpassmix-world-mattes)
 - [The Rig: backdrop, Rig lights and environment](#the-rig-backdrop-rig-lights-and-environment)
 - [Shadows in Draft](#shadows-in-draft)
 - [Motion design: one clock per move](#motion-design-one-clock-per-move): [clocks and drives](#clocks-and-drives), [audio clocks](#audio-clocks-audio), [a character speaks](#a-character-speaks-posespeech), [expressions](#expressions-a-drivers-scripted-expression), [ƒx on keys](#the-editors-ƒx-on-scene-keys-fx), [follow path](#follow-path-path), [riding an object](#riding-a-scene-object-parent-and-worldparent), [the pattern](#the-pattern), [a worked example](#a-worked-example)
@@ -88,13 +88,16 @@ user's own request wins over a default. Check each one on a still before you rep
   ([Camera Motion Paths](video-camera.md#camera-motion-paths-camerapath--campatht)), a rig
   ([Camera Rig](video-camera.md#camera-rig--a-parametric-camera-move)) and zoom
   ([the camera's Zoom mode](video-camera.md#smart-zoom--the-cameras-zoom-mode)). Use `scene.camera` only for something the Camera layer
-  cannot do, and say which thing in your report.
+  cannot do, and say which thing in your report. This holds for every Scene, sims and test scenes included: a camera written into
+  the Scene to frame a still or a sim check stays there when the Scene is saved, and the user finds an empty Camera row. A save
+  that answers `sceneCheck` with `scene_camera` is a fault to fix before you report: `POST /api/world3d/camera-layer` with
+  `{ "data": <the project> }` moves the camera onto a Camera layer ([the helper](#filming-the-scene-with-the-camera-layer)).
 - **Easing that breaks the video rules.** Motion in 3D follows the same rules as video
   ([video-design.md](video-design.md#the-defaults-never-and-prefer)): no key on every frame, only the app's easing presets, no jerks.
 
 ## Turn it on and write a scene
 
-Everything lives on the `rig` clip's item, in `rig`. Write it through the ordinary project PATCH (live project, versioned write).
+Everything lives on the `rig` clip's item, in `rig`. Write it through the ordinary project PUT (live project, versioned write with `expected_version`).
 
 ```json
 "rig": {
@@ -122,7 +125,9 @@ Everything lives on the `rig` clip's item, in `rig`. Write it through the ordina
 - A `scene.camera` takes the shot from the Camera layer: it films from its own `at` and `target`, keys included, and the Camera layer's move
   only steers it from there. Write one only for what the Camera layer cannot do ([the list](#what-only-scenecamera-does)). A `.blend` import
   puts its shot on the Camera layer (blender.md (GreenLight Dash only)).
-- `render` is what every render and still of the project uses: `mode` `"draft"` (the default) or `"final"`. Final traces every frame, so expect seconds per frame. Like Draft, it renders on WebGPU, which every render and still of a project with a Scene uses automatically (rendering.md (GreenLight Dash only)).
+- `render` is what every render and still of the project uses: `mode` `"draft"` (the default) or `"final"`.
+  - **Switching Draft ↔ Final:** set `rig.render.mode` in the project JSON (`"draft"` while iterating layout, camera, timing and lighting; `"final"` for path-traced stills and final delivery). To inspect either mode without changing the saved project, pass `"mode": "draft"` or `"mode": "final"` on `POST …/render-still` (add `"critique": true, "compare": true` to compare both side by side). The editor's **Draft preview modes** (`Standard` / `Flat` / `Clay` in the player bar) affect the interactive viewport only — stills and exports always render the full Scene.
+  - **What Draft 3D draws:** Draft runs live on WebGPU with real-time path-traced world-space diffuse GI (`DraftGI`), exact-frame screen-space reflections (`DraftSSR`), a room reflection probe, colored multi-bounce AO, spectral backlit scatter, linear optical glow, and exact area/sun light glints on smooth glass (`roughness ≤ 0.1`) — so rooms, desks and products match Final lighting closely without fake fill lights, and animated meshes are excluded from static GI/probe bakes so moving props cast clean dynamic shadows. Final traces every frame path-traced (seconds per frame) and is still required for real caustics, multi-bounce thick/nested glass & liquid refraction, spectral dispersion, subsurface scattering, and dense volumetric smoke/fire shadows. Both Draft and Final render on WebGPU automatically (rendering.md (GreenLight Dash only)).
 - Final's quality fields, with their defaults and ranges: `spp` [32, 1–4096], `bounces` [8, 1–32], `transparentBounces` [5, 0–32] (layers of glass a ray passes through), `glossy` [0.5, 0–1] (blurs reflections of reflections so they don't sparkle; glass whose caustic the caustic pass draws stays sharp), `clamp` [0 = off, up to 1000] (caps one sample's brightness against fireflies), `denoise` [true], `denoiseLook` ["clean" (the default: the denoiser alone, smoothest; on an Apple, NVIDIA or AMD GPU it takes its large network in every render and from 32 samples in the preview), "natural" (a fifth of the traced picture, its fireflies out, mixed back over the denoised one, so some grain and surface detail stay: set it for that grain; a Scene that sets it keeps it) or "raw" (the samples the denoiser read, shown without it)], and `exposure` [1, 0.05–4], which scales Final's picture only, to match Draft or a Cycles frame (a `.blend` import sets it).
 - `"lightPasses": true` keeps each light group's light apart in Final, so `look.lightMix` rebalances a finished trace without tracing
   again ([Light mix and light passes](#light-mix-and-light-passes-looklightmix-renderlightpasses)).
@@ -138,7 +143,7 @@ Everything lives on the `rig` clip's item, in `rig`. Write it through the ordina
   regress; liquid in glass that needs many passes while the walls need few: `transmissionBounces: 12` with `diffuseBounces: 3`), not
   for speed: with the radiance cache a room's paths already end early, and `diffuseBounces: 1` saved about 5 % of a Final still there.
   Every bounce left out takes its light away, so a lower limit is a darker picture. Setting one builds the tracer's kernels once with
-  the counts; a scene that sets none (or none below `bounces`) traces as before.
+  the counts; a scene that sets none (or none below `bounces`) traces with `bounces` alone.
 - Nested glass is counted apart: clear glass and water (roughness under 0.1) never spend `bounces` (they have a budget of their own,
   below), and where see-through bodies that do spend them nest or touch (frosted glass, rough ice: closed transmissive objects whose
   boxes overlap) and `transmissionBounces` is unset, a path's first 4 passes through a surface do not count against `bounces`. A path
@@ -167,12 +172,20 @@ Everything lives on the `rig` clip's item, in `rig`. Write it through the ordina
   import writes it, to `exposure` and to `render.exposure`.
 - `look` and `exposure` are the film look, and changing them never rebuilds the world. A `look` field left out takes its default:
   `contrast` 1.25, `saturation` 1.3, `bloomThreshold` 1, and 0 for `bloom`, `glare`, `halation`, `vignette` and `grain`.
+  `details` (-1 to 1) and `sharpen` (0 to 1) are Color Correction's Details and Sharpen on the Scene's picture, inside the objects
+  (never at their outline).
+  **Crisper or softer texture inside the objects** (any surface, Draft and Final): `details` 0.2 to 0.5 gives crisper texture (a
+  photographer's clarity); below 0 smooths it away (-0.3 to -0.6 softer skin or plastic). `sharpen` 0.2 to 0.4 reads crisp, 1 strong;
+  for objects put into footage match the footage's own sharpening. Neither touches an outline, so neither haloes a silhouette.
   `bloomThreshold` is read on the light as the picture is exposed (`exposure`, the camera's, Final's `render.exposure`), so a part as
   bright in Draft as in Final glows as much in both.
 - `look.whiteBalance` is the camera's white balance in kelvin, as on a camera: the colour of the light it takes for white. Unset (or
-  6500) changes nothing; 7000 to 8000 warms a room lit by an overcast sky (white walls with the faint warm cast interior photographers
-  give them), 3200 to 4500 cools a room lit by lamps. A photographic interior also wants `contrast` 1.1 to 1.15 and `saturation` 1
-  to 1.1 (the defaults are a film's).
+  6500) changes nothing.
+  **A warmer or cooler cast over the whole picture** (any set, Draft and Final): above 6500 warms, below cools. 7000 to 8000 gives
+  white walls lit by an overcast sky the faint warm cast interior photographers give them; 3200 to 4500 cools a set lit by warm
+  lamps. The further from 6500, the stronger the shift.
+  **A photographic rather than filmic picture:** `contrast` 1.1 to 1.15 and `saturation` 1 to 1.1; the defaults (1.25, 1.3) are a
+  film's, with more contrast and colour.
 - `look.localTone` (0 to 1, off by default) is local tone mapping, what an interior photographer's exposure blend does: a room lit
   through its window is five or six stops under the sky, and one exposure either blows the window, its frame and the wall round it out
   or leaves the room grey. With it the picture's large-scale brightness more than `localToneKnee` stops (default 1) over the scene's grey
@@ -180,10 +193,16 @@ Everything lives on the `rig` clip's item, in `rig`. Write it through the ordina
   its contrast: expose for the room and the window holds. `localToneShadows` (0 to 1, default a third of `localTone`) lifts the large
   dark areas, `localToneContrast` (1 to 2, default 1) deepens the large-scale light under the knee (a room's fall-off from its window:
   its far corner darker, its ceiling darker toward the back), `localToneDetail` (default 1; 1.1 to 1.3 a photographer's clarity) scales
-  the kept detail. Draft and Final alike; a look without it costs nothing. A daylit room: `{ "localTone": 0.6, "localToneKnee": 1.6,
-  "localToneShadows": 0, "localToneContrast": 1.5, "localToneDetail": 1.1, "contrast": 1.35 }` with the exposure that puts the walls
-  by the window near white, and the view out of the window (`env.view`) at its natural `intensity` 1. Past about 1.7 contrast or 1.2
-  detail the strongest edges (a dark sofa against a white wall, leaves against the window) pick up thin halos.
+  the kept detail. Draft and Final alike; a look without it costs nothing.
+  **A bright area that holds while the rest is exposed for it** (a window in a room, any part several stops over the rest): expose for
+  the darker part, then `localTone` 0.6 to 0.9: more brings the large bright areas further down; 0 leaves them blown. `localToneKnee`
+  sets where it starts: higher (1.6 to 2) touches only the brightest areas and keeps the set's own fall-off from them, lower (1, the
+  default) flattens more of the picture. `localToneShadows` 0 keeps the far, dark areas as dark as they are; more lifts them.
+  `localToneContrast` 1.2 to 1.5 deepens the large-scale fall-off under the knee; `localToneDetail` 1.1 to 1.3 adds clarity, below 1
+  softens. Past about 1.7 `localToneContrast` or 1.2 `localToneDetail` the strongest edges (a dark shape against a white wall, leaves
+  against a window) pick up thin halos. A window-lit room held its window at `{ "localTone": 0.6, "localToneKnee": 1.6,
+  "localToneShadows": 0, "localToneContrast": 1.5, "localToneDetail": 1.1, "contrast": 1.35 }`, exposed so the walls by the window
+  read near white, with the view out of the window (`env.view`) at its natural `intensity` 1.
 - `look.view` picks the view transform, as Blender's View Transform: `"agx"` (the default film curve, with `contrast` and `saturation`),
   `"aces"` (ACES 1.3's RRT and sRGB output, by Stephen Hill's fit: more contrast, highlights rolling to white), `"neutral"` (Khronos
   PBR Neutral: colours exactly as authored up to near white, for product colours that must read true) or `"standard"` (plain sRGB,
@@ -199,7 +218,11 @@ Everything lives on the `rig` clip's item, in `rig`. Write it through the ordina
 - `look.tone: "plate"` films the picture through sRGB alone instead of the film curve (AgX with `contrast` and `saturation`): for objects put into real footage, whose environment and floor were read off the footage the same way, so a grey the footage shows at half brightness comes back at half, and a sky reflected in chrome is as bright as the sky in the shot. Set it with `contrast: 1, saturation: 1`; the footage call (GreenLight Dash only) sets all three. With it, `look.soften` (px, 0–3) blurs the world's picture where it joins the layers below, coverage with it, to the footage's own softness, and `look.black` (0–0.15) lifts the world's surfaces' darks to the footage's black level (toward `look.blackTint`, [r, g, b] at unit brightness, default grey; a catcher's shadow is never lifted); 0 (the default) skips both. While `soften` is on, `look.grain` is laid on after that blur (so the blur does not take the footage's grain away again). `look.sharpen` (0–1) adds the world's own fine detail back as a camera's sharpening does, inside the objects only (never at their outline); `look.wrap` (0–1) wraps the light of the layers right under the Scene onto the objects' edges (a light wrap: a dark object on a bright table, a window behind it), only where those layers are full-frame, camera-locked footage at the bottom of the stack. The footage call measures and sets all of them; `env.keyDir` ([x, y, z], y up) names the direction the environment's key light comes from, which Draft's directional shadow follows.
 - <a id="model-layers-in-the-world"></a><a id="a-device-from-the-preset-table"></a>A `model3d` layer (a device from the [preset table](video-3d.md#bundled-device-presets), a model file, a character) stands in the world as a scene object does, lit, shadowed and traced by it: [video-3d.md](video-3d.md#a-model-layer-in-the-scene) has its contract (its timeline span, place and size in metres, what the Scene reads and ignores), and [video-characters.md](video-characters.md) its pose. It turns as a scene object does: `rotateX` is `rot[0]`, `rotateY` is `rot[1]`, and `rotation` / `rotateZ` keeps its on-screen sense (clockwise as you face it, `rot[2]` negated), so a model turned like an object at `rot: [rx, ry, rz]` takes `rotateX: rx, rotateY: ry, rotateZ: -rz`, keys included; `model3dConfig.baseRotation` reads the same way. It keeps that turn while an effect takes it out of the world for its own pass, and in the editor's 3D view. A model in a channel locked to the camera turns in the editor's own sense (Rotate X / Y the opposite of `rot`). Which of its effects run on it in the world and which take it out: [effects-depth.md](video-effects.md#in-a-3d-scene).
 - A material's `maps` and an object's `model` take media URLs (`"maps": { "base": "/media/…" }`, `"model": "/media/….glb"`). `env.hdri` takes an `.hdr` URL. A picture in `maps.base` is multiplied by the material's `base`, so leave `base` out (white) to show the picture's own colours.
-- The environment lights everything, shadows included, so it sets how dark a sun's shadow can be. With the studio preset and a sun at 3, Final measured the shadow at 58% of the lit floor with the environment at 0.05, 87% at 0.2 and 98% at 0.6, where the frame is nearly white. For a sunny look with clear shadows keep the environment at 0.05 to 0.15; the 0.6 above is a soft studio look.
+- The environment lights everything, shadows included, so it sets how dark a sun's shadow can be.
+  **Clear sun shadows or a soft studio look** (any set under a `sun`): `env.intensity` 0.05 to 0.15 gives a sunny look with clear
+  shadows; more fills the shadows in until they nearly vanish and the frame goes pale (0.6, as in the first example above, is a soft
+  studio look). Measured in Final with the studio preset and a sun at 3: the shadow at 58 % of the lit floor's brightness with the
+  environment at 0.05, 87 % at 0.2, 98 % at 0.6, the frame then nearly white.
 - `"lights": []` on a Rig with `"renderer": "world"` means no Rig lights: the scene's own lights and the environment light the world. Leave `lights` (or `renderer`) out to get the Rig's default key, fill and rim, which cast no shadows and so lighten every shadow your sun casts. An `ambient` or `hemisphere` Rig light adds its intensity to the environment's and its colour tints the share it adds, as it rests and as a colour key (`scc:<lid>:col`) moves it, as on a classic Rig (a red one at 1.5 over an environment at 0.5: the 1.5 it adds is red, the environment's own 0.5 stays as it is; a dark `#20222a` at 0.05 adds almost nothing). A `hemisphere`'s `color` tints the environment's upper half and its `groundColor` the lower half. With no environment map (`env.source: "none"`) an `ambient` or `hemisphere` lights the world as a flat environment of its own colour, as bright as on a classic Rig. A Solid or picture backdrop is as opaque as its `opacity` (0.6 lets 40 % of the layers below through), at rest and keyed (`sc:cyc:opacity`).
 
 A new Scene layer, whole, as it goes into the project's `clips` and `channels` (a `rig` clip's empty `url` is right; only `model3d` clips need one):
@@ -261,11 +284,11 @@ from the shot evaluator at 1, 2.6 and 4 s ([below](#check-the-framing-without-a-
 ```json
 { "cameraMoveMode": "free", "cameraLookAt": "@hero", "camZoom": 1.2312, "camDofEnabled": true, "camFStop": 1.4,
   "propertyKeyframes": {
-    "camX":     [{ "position": 0, "value": "125", "easing": "AE Smooth" }, { "position": 100, "value": "39.0625", "easing": "AE Smooth" }],
-    "camY":     [{ "position": 0, "value": "-120.3704", "easing": "AE Smooth" }, { "position": 100, "value": "-78.7037", "easing": "AE Smooth" }],
-    "camDolly": [{ "position": 0, "value": "-1234.1783", "easing": "AE Smooth" }, { "position": 100, "value": "165.8217", "easing": "AE Smooth" }],
-    "camFocusDistance": [{ "position": 25, "value": "6598", "easing": "Smooth" }, { "position": 65, "value": "2462", "easing": "AE Smooth" },
-                         { "position": 100, "value": "2157", "easing": "AE Smooth" }] } }
+    "camX":     [{ "position": 0, "value": "125", "easing": "Smooth" }, { "position": 100, "value": "39.0625", "easing": "Smooth" }],
+    "camY":     [{ "position": 0, "value": "-120.3704", "easing": "Smooth" }, { "position": 100, "value": "-78.7037", "easing": "Smooth" }],
+    "camDolly": [{ "position": 0, "value": "-1234.1783", "easing": "Smooth" }, { "position": 100, "value": "165.8217", "easing": "Smooth" }],
+    "camFocusDistance": [{ "position": 25, "value": "6598", "easing": "Smooth" }, { "position": 65, "value": "2462", "easing": "Smooth" },
+                         { "position": 100, "value": "2157", "easing": "Smooth" }] } }
 ```
 
 - With a look-at, `camX`, `camY` and `camDolly` are the place on the world's axes whatever the zoom, and the tilt rows have no say. Without
@@ -283,7 +306,7 @@ aimed at the hero, a 35 mm lens; `camPathT` carries the move on two keys.
     { "x": -2200, "y": 450, "z": 1500, "hIn": { "x": -733.3, "y": -216.7, "z": -333.3 }, "hOut": { "x": 733.3, "y": 216.7, "z": 333.3 }, "manual": true },
     { "x": 0, "y": 1100, "z": 2500, "hIn": { "x": -716.7, "y": -225, "z": 33.3 }, "hOut": { "x": 716.7, "y": 225, "z": -33.3 }, "manual": true },
     { "x": 2100, "y": 1800, "z": 1300, "hIn": { "x": -700, "y": -233.3, "z": 400 }, "hOut": { "x": 700, "y": 233.3, "z": -400 }, "manual": true } ] },
-  "propertyKeyframes": { "camPathT": [{ "position": 0, "value": "0", "easing": "AE Smooth" }, { "position": 100, "value": "100", "easing": "AE Smooth" }] } }
+  "propertyKeyframes": { "camPathT": [{ "position": 0, "value": "0", "easing": "Smooth" }, { "position": 100, "value": "100", "easing": "Smooth" }] } }
 ```
 
 An orbit is a closed path round the object (`"closed": true`, four anchors at its sides); a dolly along a spline is `aim: "tangent"`.
@@ -299,12 +322,12 @@ timing from a saved camera preset. A rig's numbers are px round its centre: `rad
 { "cameraMoveMode": "rig", "cameraFocusOn": "@hero",
   "cameraRig": { "type": "orbit", "radius": 1800, "height": 400, "startAngle": -40, "sweep": 90, "tilt": -8, "aim": "center", "center": "@hero" },
   "camZoom": 1.3, "camDofEnabled": 1, "camFStop": 2,
-  "propertyKeyframes": { "camPathT": [{ "position": 0, "value": "0", "easing": "AE Smooth" }, { "position": 100, "value": "100", "easing": "AE Smooth" }] } }
+  "propertyKeyframes": { "camPathT": [{ "position": 0, "value": "0", "easing": "Smooth" }, { "position": 100, "value": "100", "easing": "Smooth" }] } }
 ```
 
 The lens and timing are the preset "Hero lens", saved with `POST /api/camera-presets`
-`{ "name": "Hero lens", "duration": 4, "keyframes": [{ "position": 0, "easing": "AE Smooth", "properties": { "camPathT": "0" } },
-{ "position": 100, "easing": "AE Smooth", "properties": { "camPathT": "100" } }], "base": { "camZoom": 1.3, "camDofEnabled": 1, "camFStop": 2 } }`
+`{ "name": "Hero lens", "duration": 4, "keyframes": [{ "position": 0, "easing": "Smooth", "properties": { "camPathT": "0" } },
+{ "position": 100, "easing": "Smooth", "properties": { "camPathT": "100" } }], "base": { "camZoom": 1.3, "camDofEnabled": 1, "camFStop": 2 } }`
 and loaded from `GET /api/camera-presets` onto any camera: `base` as base values, each key's properties as tracks
 ([video-camera.md](video-camera.md#camera-presets-save--load-reusable-camera-moves)). A preset that carries only `camPathT`, the lens and depth of
 field composes with a rig; one that keys the pose sets the camera to `"free"`.
@@ -395,8 +418,9 @@ at 3 s, and moving the layer along the timeline moves its whole animation with i
 - `camera` is the Scene's own camera (`at`, `target`, `fov` and the fields below). The Camera layer films the Scene unless it has one; the
   fields below are for the shots [only it does](#what-only-scenecamera-does).
 - The camera's `fov` is vertical. `camera.fStop` and `camera.focus` (metres, keyable) give the scene camera depth of field: Final traces
-  the thin lens, and Draft blurs each pixel over the same lens's circle for its depth, up to a 12th of the frame's height across (a
-  macro shot's far background, which Final blurs further, stays a little sharper in Draft). The lens is the focal length that gives `fov` on the
+  the thin lens, and Draft blurs each pixel over the same lens's circle for its depth, up to a circle half the frame's height across
+  (only what Final blurs further still, a camera a few centimetres from an object, stays a little sharper in Draft; the outline of a
+  thing far out of focus in front of a sharp one is a soft line in Draft and a smooth fade in Final). The lens is the focal length that gives `fov` on the
   camera's film: at 16:9 on 36 mm across, fov 28 is about 41 mm and fov 20 about 57 mm. Set `lens` (mm, keyable) instead of `fov` to choose it directly.
 - The film is `sensor` [36] mm along the side `sensorFit` names, as Blender's Sensor Fit: `"AUTO"` (the default) the frame's longer
   side, `"HORIZONTAL"` its width, `"VERTICAL"` its height (then `sensor` is Blender's sensor height). It decides how much an `fStop`
@@ -406,7 +430,7 @@ at 3 s, and moving the layer along the timeline moves its whole animation with i
   fit's side keeps its view). A `.blend` import writes `sensor`, `sensorFit` and `frame`; a hand-written camera needs none of them.
 - The camera sees the whole set however big it is: its far plane follows the set's farthest corner (and a sim's `area`), never under
   200 m, and its near plane stays 2 cm (it rises with a very big set, never past half the way to the nearest thing). Nothing past 200 m is
-  cut any more, in Draft or Final.
+  cut, in Draft or Final.
 - Orthographic camera (isometric product and architecture shots): `"projection": "ortho"` with `orthoHeight`, the frame's height in metres
   (its width follows the video's aspect; left out, the frame the perspective camera has at `target`). Rays are parallel, so a thing is as
   big far as near and lines that are parallel in the world stay parallel. With `fStop` it has a depth of field (Final and Draft): its
@@ -485,7 +509,6 @@ at 3 s, and moving the layer along the timeline moves its whole animation with i
     lens, `projection` below; look aberration 0.45, vignette 0.28, bloom 0.06 over 1.2), `"phone"` (lag 0.35 s, centre metering, strength 0.9, -3 to +5; noise 0.5;
     distortion 0.03; aberration 0.12, vignette 0.1, bloom 0.05, localTone 0.35), `"cinema"` (no auto-exposure; noise 0.25; halation 0.05,
     vignette 0.15, bloom 0.06). It fills only what the camera and the look leave out: a field the scene writes wins, 0 included.
-    Move such a camera at a robot's or a walker's pace (0.3 to 1.5 m/s) through light and shade.
   - Window glare is `look.bloom`: it glows from the light as exposed, in proportion to how far over `bloomThreshold` it is, so a window
     many times over white flares and a white wall does not. With `autoExposure` opening up in a dark room the window flares more, as a
     camera's does.
@@ -517,7 +540,7 @@ at 3 s, and moving the layer along the timeline moves its whole animation with i
   "env": { "sky": { "sunElevation": 22, "sunAzimuth": 40, "air": 1, "dust": 1.2 }, "intensity": 1, "background": "env", "opaque": true }
   ```
 - `env.view` is the view out of the windows: a picture the eye sees where the sky shows (through an opening or a `pane`), at the
-  picture's own resolution, while the room is lit by the environment as before (nothing that lights reads it). Without one the sky
+  picture's own resolution, while the environment alone still lights the room (nothing that lights reads the view). Without one the sky
   map shows there, a 1k panorama blurred about 8 times through a window at 1080p. A photo of the street: `"view": { "image":
   "/media/…/street.jpg", "fov": 90, "dir": [-1, 0.05, -0.4] }`: `fov` [60] degrees across the picture's width, `dir` where its middle
   looks in the world (out of the window, a little toward where the camera looks through it), `up` [[0, 1, 0]]; take it wider than the
@@ -560,7 +583,7 @@ at 3 s, and moving the layer along the timeline moves its whole animation with i
   matte ([Which light reaches what](#which-light-reaches-what-tags-light-linking-and-shadow-linking), [What each kind of ray sees](#what-each-kind-of-ray-sees-visibility-holdout)).
 - `"portal": true` marks an opening the environment's light comes in through: the window or open door of a closed room. Give it a flat `plane` the size of the opening, standing in it (`{ "op": "plane", "size": [w, h] }` then `{ "op": "transform", "rot": [90, 0, 0] }` for a wall that faces ±z), placed at the opening's inner face. It is never drawn, casts nothing and does nothing without an environment. In Final most of the environment's light samples then aim through the scene's portals, so a room lit only through its window is clean much sooner; light that comes in elsewhere is still found. Up to 8 portals; leave them out of an open set (no ceiling or missing walls). A set built with the `room` op needs none: while the camera is inside that room its window openings are portals by themselves (doors are not), unless the scene has portal objects of its own (then only those count).
 - A material with `emission` lights the set in Final as a light: a screen, lit keys, an LED panel or a bulb is sampled directly, so the light it throws on what is near is clean at the usual samples (emission maps included: a screen lights the keyboard in its own colours). Glows share the light samples with the lights and the environment by how much each brings where it lands, so a small glow beside a sun costs the sun nothing. Not for a glow that is transparent, alpha-cut, translucent or subsurface, on a mesh with several materials, skinned or with shape keys, past the 16th glowing object or 65 536 glowing triangles, nor in a scene with a Grow Fill or a `reveal`: those glows still light the set, only noisier.
-- A material with `screen` shows a video or a layer of the same project on any object (a tablet, a TV, a billboard built with ops): `"screen": { "url": "/media/….mp4" }` or `{ "layer": "<item or channel id>" }` (an HTML clip live from its page with no bake, a video in step with the timeline, an image). The picture lies over the object's UVs as a map in `maps` does (give it `uvPlanar` with `fit`, or `uvBox`), and glows (`"shading": "screen"`, default) or is the surface's colour under the set's light (`"lit"`). `look: "monitor"` makes it a monitor: glass coat with soft reflections (`glass` [0.1], its roughness) over a near-black panel, blacks lifted by `blackLevel` [0.02]. `strength` [1] is how much light the screen throws (what it lights, its reflection in the desk and in mirrors); how bright its picture LOOKS is `brightness` [1, the page as it is; 0-4]. The camera sees a glowing screen's picture in the page's own colours, past the Scene's `exposure`, `view`, `look` contrast and saturation and its bloom, glare and halation (the lens's depth of field, motion blur, vignette and grain still apply, and the glass's reflections lie over it), so a page reads as it does in a browser at any `strength` and in any room: never tune `strength`, `exposure`, `view` or `bloom` to make a page look right, and focus the lens on the screen (`camera.focus`) when its text must be read. `filmed: true` sends the picture through the film as a light instead (a neon sign meant to bloom); the material's `uvScale` / `uvOffset` / `uvRotation` place the picture on the uvs as they place its maps (a converted device's display keeps the window of its atlas the import wrote there, so put `screen` on that material or copy those three fields; outside 0..1 the picture's edge pixels stretch, it does not repeat); `fit` `cover` (default) / `contain` / `stretch`; a url video takes `offset` (seconds) and `loop` [true]; `resolution: [w, h]` lays an HTML page out at that size. The material's own fields (`base`, `roughness`, `coat`, …) still win. A glowing screen lights the set in Final as a light (see `emission` above), following the picture it shows; with `look: "monitor"` Draft gets a soft light from it too, in the picture's average colour (no shadows; `"light": false` leaves it out). A model's glowing screen (`model3d` `screens`) without that look lights, in Draft, what stands in front of it within about one and a half screen diagonals (a keyboard under a monitor). The canvas is the source's own size and is uploaded again only when the source shows another frame: a paused video or a still page never restarts Final. MP4/MOV only for video.
+- A material with `screen` shows a video or a layer of the same project on any object (a tablet, a TV, a billboard built with ops): `"screen": { "url": "/media/….mp4" }` or `{ "layer": "<item or channel id>" }` (an HTML clip live from its page with no bake, a video in step with the timeline, an image). The picture lies over the object's UVs as a map in `maps` does (give it `uvPlanar` with `fit`, or `uvBox`), and glows (`"shading": "screen"`, default) or is the surface's colour under the set's light (`"lit"`). `look: "monitor"` makes it a monitor: glass coat with soft reflections (`glass` [0.1], its roughness) over a near-black panel, blacks lifted by `blackLevel` [0.02]. `strength` [1] is how much light the screen throws (what it lights, its reflection in the desk and in mirrors); how bright its picture LOOKS is `brightness` [1, the page as it is; 0-4]. The camera sees a glowing screen's picture in the page's own colours, past the Scene's `exposure`, `view`, `look` contrast and saturation and its bloom, glare and halation (the lens's depth of field, motion blur, vignette and grain still apply, and the glass's reflections lie over it), so a page reads as it does in a browser at any `strength` and in any room: never tune `strength`, `exposure`, `view` or `bloom` to make a page look right, and focus the lens on the screen (`camera.focus`) when its text must be read. `filmed: true` sends the picture through the film as a light instead (a neon sign meant to bloom). `glow` [0, up to 2] adds the soft halo a camera's lens shows round a bright screen in a dark room, the page itself unchanged (sharp, its own colours): 0.3 to 0.5 a clearly visible night halo (the bezel and the frame round the screen lit), 1 a phone's or camera's photo of a bright monitor in a dark room (the bezel bright, a soft veil over the wall round it out to a fifth of the frame); Draft and Final alike, the same share of the frame at any size, not with `filmed` (which has the film's own bloom) or `"shading": "lit"`. Use `glow`, not `filmed` or the look's `bloom`, when a monitor at night should glow. The material's `uvScale` / `uvOffset` / `uvRotation` place the picture on the uvs as they place its maps (a converted device's display keeps the window of its atlas the import wrote there, so put `screen` on that material or copy those three fields; outside 0..1 the picture's edge pixels stretch, it does not repeat); `fit` `cover` (default) / `contain` / `stretch`; a url video takes `offset` (seconds) and `loop` [true]; `resolution: [w, h]` lays an HTML page out at that size. The material's own fields (`base`, `roughness`, `coat`, …) still win. A glowing screen lights the set in Final as a light (see `emission` above), following the picture it shows; with `look: "monitor"` Draft gets a soft light from it too, in the picture's average colour (no shadows; `"light": false` leaves it out). A model's glowing screen (`model3d` `screens`) without that look lights, in Draft, what stands in front of it within about one and a half screen diagonals (a keyboard under a monitor). The canvas is the source's own size and is uploaded again only when the source shows another frame: a paused video or a still page never restarts Final. MP4/MOV only for video.
 - A spot light with a `radius` is a disc of light that glossy surfaces reflect cleanly in Final (as an area light is), not only a soft shadow.
 - `layers2d` are flat pictures and words standing in the world: `kind: "image"` with `src` (a media url), or text (`text`, `fontPx` [160], `weight` [700], `font`, `color` [`#ffffff`]). `height` is in metres [0.2] (or give `width`; the other follows the picture), `at` and `rot` place it, `opacity` fades it. Objects in front hide it unless `ignoreDepth: true`. `receiveShadow: true` makes it a lit card that takes the set's shadows, and `castShadow: true` throws its shape's shadow. `screen: { "x", "y" }` (0..1 of the frame) pins it to the screen instead, with `height` then a fraction of the frame height [0.05]. `kind: "layer"` with `layer: "<item or channel id>"` stands a layer of the same project in the world as a card: an HTML clip (live, no bake), a video or an image, at its own aspect, hidden by what is in front and hiding what is behind, in Draft and Final; with `receiveShadow: true` it is lit by the set and traced in Final, without it it keeps its exact colours. Hide the source layer's channel to show it only in the world. In the editor only `kind: "layer"` cards reach the world. `"parent": "<object id>"` makes a card ride a scene object (`at` and `rot` an offset in its space), and `drive` and `fx` move it like an object's ([Motion design](#motion-design-one-clock-per-move)).
 - `sims` are simulations on the GPU: particles, smoke and fire, curves, cloth, hair, grains and soft bodies (XPBD), rigid bodies and fracture, and water, sand, snow and goo (MPM). A recipe such as `sparks_in_wind`, `pulse_explosion` or `cloth_drop_on_sphere`, or a whole `sim/1` graph of emitters, forces, fields, colliders and agent-written step snippets. They draw as lit objects, are traced in Final, and repeat exactly on every scrub and render. Everything about them is in sim.md (GreenLight Dash only). `scene.particles` is not a field (validate warns `removed_field`): write `sims`.
@@ -575,104 +598,75 @@ A material is a name in `scene.materials` that objects point at with `material` 
 | `roughness` | 0–1 [0.5] | 0 mirror, 1 matte; on glass it frosts the glass. |
 | `metalness` | 0–1 [0] | 1 is metal. For real metals use `metal` (below). |
 | `specular` | 0–2 [1] | Strength of a non-metal's reflection. |
-| `coat`, `coatRoughness` | 0–1 [0, 0.1] | A clear lacquer on top. |
+| `coat`, `coatRoughness` | 0–1 [0, 0.1] | A clear lacquer on top: see [gloss on a deep colour](#materials) below the table. |
 | `sheen`, `sheenColor`, `sheenRoughness` | 0–1, colour, 0–1 | Velvet rim light: cloth, felt. |
 | `fabric` | true or `{ weave, threads, relief, contrast, variation }` | Cloth that reads as cloth: see [cloth](#cloth-fabric). |
 | `pane` | bool [false] | Thin window glass: see [glass and liquids](#glass-and-liquids). |
 | `transmission`, `ior`, `thinWalled`, `attenuationColor`, `attenuationDistance`, `priority`, `dispersion` | see [glass and liquids](#glass-and-liquids) | |
 | `emission`, `emissionStrength` | see [glowing surfaces](#glowing-surfaces) | |
+| `screen` | `{ url \| layer, look: "monitor", glow, strength, brightness, blackLevel, glass, filmed, ... }` | Live HTML clip, video, or image on a mesh with optional optical monitor `glow` (`0–2`): see [glowing surfaces](#glowing-surfaces) & `screen` above. |
 | `alpha` | 0–1 [1] | Opacity. Not for glass: glass is `transmission`. |
 | `alphaMode`, `alphaCutoff` | `"blend"` \| `"hash"` \| `"clip"` [`"blend"`], 0–1 [0.5] | How a cut-out (`maps.alpha`, or `alphaFromBase`) is drawn. `clip`: solid above `alphaCutoff`, gone below, in Draft and Final: petals, leaves, a die-cut label (crisp, no sorting). `hash`: dithered in Draft, no sorting, for soft cuts (gauze, hair cards). `blend`: see-through by its alpha, sorted. Final traces `blend` and `hash` by their exact coverage. A cut-out on a transmissive material cuts in Final too. |
 | `doubleSided` | bool [false] | Draw both sides: sheets need it, closed solids do not. |
 | `maps` | `{ base, normal, roughness, metalness, emission, transmission, alpha }` | Media URLs, following the mesh's uvs. `normalStrength`, `normalFlipY`, `alphaFromBase` go with them. |
 | `uvScale`, `uvOffset`, `uvRotation` | [u, v], [u, v], degrees | Repeat, shift and turn every map and pattern. `uvOffset` [0.5, 0] moves the picture half a tile toward −u (it shifts where the map is read). |
-| `procedural`, `translucency`, `subsurface`, `iridescence`, `metal`, `anisotropy`, `roundEdges`, `displacement`, `reveal` | below | |
-| `flakes`, `coatBump`, `dust`, `toon` | [car paint, dust, toon](#car-paint-dust-and-toon-flakes-coatbump-dust-toon) | |
+| `procedural`, `translucency`, `subsurface`, `iridescence`, `metal`, `anisotropy`, `diffraction`, `roundEdges`, `displacement`, `reveal` | below | |
+| `flakes`, `coatBump`, `dust`, `toon` | [metallic flake paint, dust, toon](#metallic-flake-paint-dust-and-toon-flakes-coatbump-dust-toon) | |
 | `preset` | a name from [the material library](#the-material-library-preset) | Over a hundred ready materials; the material's own fields go over it. |
 
 Three.js and Blender names do not work here: `emissive` is `emission`, `emissiveIntensity` is `emissionStrength`, `color` is `base`,
 `opacity` is `alpha`, `clearcoat` is `coat`, `metallic` is `metalness`. The validator says so and names the right one.
 
+- **Gloss on a deep, saturated colour** (coloured plastic, painted parts, any dark or vivid `base`): `roughness` 0.4, `coat` 0.3 to
+  0.35, `coatRoughness` 0.18 to 0.2, `specular` 0.6 keeps the colour and still reads glossy. Avoid a strong, sharp coat (`coat` 0.75,
+  `coatRoughness` 0.05, `roughness` 0.24): the coat's white reflection lies over the colour and a navy reads lavender-grey. More
+  `coat` and less `coatRoughness` → a sharper, whiter sheen over the colour, the colour paler; less → the colour's own saturation back.
+  Measured on a navy (`base` #232d74): the soft coat takes saturation from 118 to 142 (of 255) and R/G from 96/103 down to 70/78.
+  Strong, sharp coats suit chrome and lacquered furniture, where the reflection is the look.
+
 #### Glass and liquids
 
 ```json
+"caustics": true,
 "materials": {
-  "glass": { "base": "#ffffff", "roughness": 0.02, "transmission": 1, "ior": 1.5, "priority": 1 },
-  "perfume": { "transmission": 1, "ior": 1.36, "attenuationColor": "#e8a440", "attenuationDistance": 0.3, "priority": 2 },
-  "frosted": { "transmission": 1, "ior": 1.5, "roughness": 0.35 }
+  "glass":   { "base": "#ffffff", "roughness": 0.02, "transmission": 1, "ior": 1.5, "priority": 1 },
+  "liquid":  { "transmission": 1, "ior": 1.36, "attenuationColor": "#e8a440", "attenuationDistance": 0.3, "priority": 2 },
+  "frosted": { "transmission": 1, "ior": 1.5, "roughness": 0.35 },
+  "window":  { "pane": true, "ior": 1.52 }
 }
 ```
 
-- `transmission` 1 makes the surface let light through and bend it: glass, water, perfume, ice. `roughness` 0 to 0.05 is clear glass,
-  0.2 to 0.4 frosted. `ior` is how much it bends: 1.33 water, 1.36 alcohol and perfume, 1.45 oil, 1.5 glass, 2.42 diamond.
-- A transmissive object on a **closed** mesh is a solid body, as real glass and Cycles' glass are: light bends going in and coming out,
-  so a glass ball is a lens (the view behind it turned over, a bright caustic under it in Final), a bottle's walls, ice and the water in a
-  glass refract. On an **open** mesh (a `plane`, a `grid`, a single-surface cup, a leaf) it is a thin wall that tints and reflects but bends
-  nothing, so a sheet made of a plane reads as a pane. Draft and Final alike. `thinWalled: true` makes it a thin wall on any mesh (a soap
-  bubble, a light bulb or a bauble modelled as one closed surface: the `soapBubble` preset has it); `thinWalled: false` a solid body on
-  any mesh (a pool's or a sea's surface made of a plane). Model a bottle's glass with real walls (a `lathe` whose profile goes up the
-  outside and back down the inside, or a `boolean` subtract of a smaller body) and the liquid as its own closed object inside: a lathe of
-  one wall is open, a thin glass surface.
-- `attenuationColor` is the colour the light takes on after `attenuationDistance` metres inside: the tint of the liquid. It is
-  Beer–Lambert absorption: after `d` metres each channel keeps `attenuationColor ^ (d / attenuationDistance)` of its light, so a deeper
-  body is darker and more saturated. Keep the distance near the object's own size: for a 10 cm bottle, 0.2 to 0.5 m reads as light
-  amber, 0.08 to 0.1 as deep amber, 0.03 nearly black. Unset is clear. `base` on a transmissive material tints only its surface; the
-  body's colour is `attenuationColor` (the validator says so when a liquid has a `color`).
-- A liquid in its glass: give the liquid `priority` 2 and the glass 1, and let the liquid touch or slightly overlap the inner wall
-  (a millimetre into it): where the two overlap, the higher priority is what is there, so no air film appears between them. A liquid
-  that stops short of the wall shows a bright rim of air.
-- Glass, water and ice that nest get 4 passes through surfaces free of `bounces` (above), so a drink or a bottle is right at the default;
-  raise `bounces` for deeper stacks (a glass behind a glass behind a bottle), and `spp` to 128 or more for a glass close-up.
-- `dispersion` (0.1 to 1) splits white light into colours in Final (crystal, prisms, gems): it is 20 divided by the material's Abbe
-  number (glTF's KHR_materials_dispersion), so crown glass is 0.34, flint glass 0.5 to 0.6, diamond 0.36 (`ior` 2.42), sapphire 0.28.
-  Final traces it spectrally: every path that meets such a surface takes one wavelength between 360 and 830 nm, bends by that
-  wavelength's index and carries that wavelength's colour, so a prism shows a continuous spectrum and a diamond its fire; the colours
-  average back to the light's own (white light stays white where nothing splits it). The colours are noise until enough wavelengths are
-  drawn: give a gem close-up 512 to 2048 `spp`. Draft shows the glass without the split. Light focused through glass onto the set
-  (caustics) turns on by itself in Final where it shows; `scene.caustics: false` turns it off. With motion blur on, a Final frame with the
-  caustic pass is traced once for each of its sub-frames (16 traces, not one): a scene whose caustic does not show (glass on a dark
-  stage, a globe of water seen through) renders a motion-blurred Final video about 16 times faster with `caustics: false`. It works with every camera: perspective,
-  orthographic and tilt-shift. A caustic seen through glass shows too: the bright spot a dew drop focuses on the petal under it, seen
-  through the drop; a glass's caustic on the table, seen through the glass (a photon map read along the camera's own rays through the
-  glass, a pixel wide). The photons start on the glass itself, most where the camera sees the glass big (near and in view), so the
-  drops in focus get theirs even beside a meadow of dew far behind. A caustic far out of focus (dew throwing the sun onto the blurred background of a macro shot) is a soft
-  blur, not a haze of bright specks. Light a drop focuses on the sunny side of a petal or leaf shows through the sheet to the other
-  side (its translucency). An HDRI with a sun in it (a small, very bright patch, as a clear-sky map has) throws its caustics too, as a
-  sun light does. Its light adds to a sun light set the same way: the two together are two suns' worth (a clear-sky map at 0.6 sends
-  about as much from its sun as a sun light of 3.5). A close-up whose drops or glass catch a sun says `"caustics": true` so the pass, not the probe,
-  decides. With caustics on and a lens with an aperture (`fStop`), the sun seen in or through a drop or glass far out of focus (the
-  sparkle of backlit dew, a sunlit glass rim behind the subject) is drawn as the soft bokeh disc it is, smooth at the Final's samples, not
-  a scatter of specks (a round aperture, no `blades`, no `anamorphic`, a camera that does not move under the shutter; a tilt-shift or
-  orthographic camera keeps the specks). Such discs are real light: a Final's `clamp` no longer takes them.
-  Glass on a glossy surface (a perfume on polished stone, a lacquered or clear-coated tray, a mirror card, metal): the surface's sharp
-  reflection of the glass's lit inside is traced from the camera, and the caustic on its matte part comes from the pass, so the bottle's
-  reflection in the stone is clean at 64 samples, with no white specks (a lobe smoother than roughness 0.3 counts as sharp: a clear coat
-  or the base's own gloss). A still's `critique` says so where the pass still leaves specks (`critique.caustics.specks`).
-  Smooth glass and water (transmission over 0.5, roughness under 0.1) have a bounce budget of their own (24 hits through or off them)
-  beside `bounces`, so light caught inside a drop by total internal reflection stays (before, a white floor with dew read up to a third
-  darker inside the drops at `bounces` 12). A surface under water or inside glass (a petal under a drop, a stone in a glass of
-  water) has its gloss against that water, not air: much less glossy, as a wet petal under a drop is. A translucent leaf or petal under a drop, lit
-  from behind, glows through the drop about as brightly as the bare petal beside it (as a backlit petal with dew does), and a drop made by
-  the `drops` op (a cap open at its foot, `thinWalled: false`) is water closed by the surface it sits on: through that surface is air.
-  What the camera sees through or in clear glass is direct light to `clamp`; light that a drop
-  focuses onto the surface under it is a caustic, which `clamp` takes: dew lit by a small bright panel beside the lens (a catch light,
-  as macro photographers use) glows inside each drop only with `clamp` off (at `clamp: 6` under half of that glow stays and the drops
-  look flat). Leave `clamp` off for dew and glass close-ups.
-- Final traces all of this for real. Draft shows glass see-through and bent, tinted by `attenuationColor` over its depth, and no
-  caustics. A liquid in its glass, ice in a drink: Draft draws what is held first (a transmissive object whose middle lies inside a
-  bigger one's box) and the glass then shows it through its walls (the walls bend the view as sheets), so a perfume shows its amber and
-  its level in Draft too; the way the light bends at the liquid's own surface is Final's. What is held is a column, not a lens: it shows
-  what stands behind the bottle, tinted, its top and its foot as even as its middle. A glossy plinth, slab or tray a product stands on
-  (a solid with a flat top of at least 0.01 m2, roughness or `coatRoughness` under 0.4, a material of its own) mirrors the set on its
-  top in Draft, the glass and the liquid on it in their tint, as a glossy floor does. A glTF model's own glass (a file's
-  transmissive material) is drawn by the same Draft glass as the scene's (a closed glass ball in a file turns the view over in Draft too).
-  Judge glass and liquids in Final (`render-still` with `"mode": "final"`).
-- Window glass is `"pane": true`, not `transmission`: thin, flat, clear glass in a frame (`{ "pane": true }`, only `ior` [1.52] to
-  set). In Final every ray goes through it unbent, less what its two faces reflect (Fresnel: about 8 % head on, more at a slant): the
-  sky's and the sun's light come into the room through it (no caustic specks, no dark room), a room's window portals stay open behind
-  it, and it reflects the room faintly over the view. Draft draws it as clear glass. Give it to the `room` op's `glass` part (a 6 mm
-  sheet in each frame): `{ "id": "glass", "material": "pane", "graph": [{ "op": "room", ..., "part": "glass" }] }`. A glass object
-  (a bottle, a tumbler) stays `transmission`.
+- **Clear or frosted see-through** (any glass, liquid, ice or gem): `transmission: 1` lets light through and bends it. `roughness`
+  0 to 0.05 gives clear glass, 0.2 to 0.4 frosted: more blurs the view behind further and the surface reads etched. `ior` is how
+  much it bends, higher bending the view behind more: 1.33 water, 1.36 alcohol, 1.45 oil, 1.5 glass, 2.42 diamond. Avoid
+  `transmission` under 1 on a clear or coloured liquid: every point under 1 is a cloudy share, a lit skin of `base` over the body
+  (0.85 is a 15 % skin), and a dark drink reads as a solid mass (coffee as chocolate). Colour the body by absorption (next).
+- **Solid body vs thin wall (`thinWalled`):** on a **closed** mesh (a ball, a bottle with inner and outer walls, an ice cube, water in a glass), a transmissive surface is automatically a solid body: light bends going in and coming out (a ball lens turns the view over and focuses caustics in Final). On an **open** mesh (`plane`, `grid`, single-surface cup, leaf), it is automatically a thin wall that tints and reflects without bending. Draft and Final alike. Override with `"thinWalled": true` on a single-surface closed mesh (a soap bubble, light bulb or bauble — the `soapBubble` preset has it) or `"thinWalled": false` on an open plane that represents a half-space of water (a pool or sea surface). Model a bottle's glass with real walls (a `lathe` profile going up the outside and down the inside, or a `boolean` subtract) and the liquid as its own closed object inside: a single-wall lathe is open and behaves as thin glass.
+- **A tinted body, from a light tint to near black** (`attenuationColor`, `attenuationDistance`: liquids, coloured glass, resin,
+  gems): `attenuationColor` is the hue, `attenuationDistance` how deep it goes. Beer–Lambert: after `d` metres inside the body each
+  channel keeps `attenuationColor ^ (d / attenuationDistance)` of its light, so the look depends on the distance against the path
+  light takes through the body. About 2 to 5 times that path reads as a light tint, about the path itself a deep one, a third of it
+  nearly black (through a 10 cm bottle: 0.2 to 0.5 m light amber, 0.08 to 0.1 deep amber, 0.03 nearly black). Less → deeper
+  and more saturated, then black; more → paler, toward clear; unset is clear. Thick parts always read deeper than thin ones. Avoid
+  `base` for the body's colour: on a transmissive material it tints only the surface.
+- **One body inside another with no air between** (`priority`: a liquid in glass, ice in a liquid): give the inner body the higher
+  priority (liquid `2`, glass `1`: higher wins where they overlap) and overlap it about 1 mm into the outer wall. Avoid a gap: a
+  liquid that stops short of the wall shows a bright air rim.
+- **Window glass (`pane: true`):** flat window glass in a frame uses `{ "pane": true }` (only `ior` [1.52] to set), **not** `transmission`. In Final every ray passes through unbent minus two-face Fresnel reflection (~8 % head-on, stronger at grazing angles), sky and sun enter the room cleanly with no caustic specks, room window portals stay open behind it, and it reflects the room faintly over the outside view. Draft draws it as clear glass. Give it to the `room` op's `glass` part (`{ "id": "glass", "material": "pane", "graph": [{ "op": "room", ..., "part": "glass" }] }`). Keep bottles, tumblers and lenses on `transmission`.
+- **Bounce budget & quality:** nested glass/water/ice automatically receive 4 free transmission passes outside `bounces`, and smooth glass/water (`transmission > 0.5`, `roughness < 0.1`) has its own 24-hit internal bounce budget so total internal reflection inside drops and gems does not go dark. Raise `bounces` only for deep multi-glass stacks, and set `spp` to `128–256` for glass/liquid close-ups.
+- **Caustics (Final):** light focused through glass onto the set turns on automatically in Final where it shows; set `scene.caustics: true` explicitly for sunlit dew/glass close-ups (so the caustic pass, not the probe, decides), or `scene.caustics: false` to turn it off.
+  - **Motion blur 16× speed rule:** with `motionBlurEnabled: true`, a Final frame with the caustic pass traces once per sub-frame (16 traces instead of 1). On scenes where caustics do not show (glass on a dark stage, a water globe seen through), setting `"caustics": false` makes motion-blurred Final videos ~16× faster.
+  - **Coverage & refraction:** works with perspective, orthographic and tilt-shift cameras; caustics are visible through glass (a dew drop's bright spot on a petal seen through the drop, or a glass's caustic seen through the glass) and through translucent leaves/petals; photons concentrate where glass fills more of the camera view, and out-of-focus caustics blur cleanly instead of speckling.
+  - **HDRI sun, bokeh discs & `clamp: 0`:** an HDRI with a bright sun patch throws caustics just like a `sun` light (avoid double-stacking a bright clear-sky HDRI sun and an identical `sun` light unless intended — a clear-sky map at `0.6` is roughly a `sun` of `3.5`). With caustics on and an open aperture (`fStop`), out-of-focus sunlit drops/glass rims render as smooth bokeh discs (round aperture, no `blades`/`anamorphic`, static shutter). **Bright caustics and the glow inside drops and glass** (dew, gems, glass close-ups): leave `rig.render.clamp` at `0` (off). More `clamp` cuts fireflies but clips focused caustic light and flattens the glow inside a drop: even `clamp: 6` removes over half of a catch-lit drop's glow.
+  - **Glass on glossy surfaces & surface physics:** on a glossy surface under the glass (`roughness` or `coatRoughness < 0.3`: a plinth, a stone, a tray), the sharp reflection of the glass's lit interior is traced directly while the caustic lands on the matte part, keeping reflections clean at 64 `spp` without white specks (`critique.caustics.specks` reports any remaining specks). Surfaces under water or inside glass automatically compute wet dielectric Fresnel against the medium's IOR, backlit translucent petals glow cleanly through dew, and `drops` op droplets (`thinWalled: false`) close cleanly against their supporting surface.
+- **Rainbow fire in clear glass** (`dispersion`, Final: a gem, a prism, cut crystal seen close and sharp): `dispersion` 0.1 to 1 is
+  glTF's `KHR_materials_dispersion`, 20 / Abbe: crown glass 0.34, flint 0.5 to 0.6, diamond 0.36 with `ior: 2.42`, sapphire 0.28.
+  It traces spectrally (360–830 nm), so a prism's spectrum and a diamond's fire are real; more spreads the colours wider (it scales
+  how far `ior` moves across the wavelengths). Each path picks one wavelength, so the colours need 512 to 2048 `spp`. Avoid it on
+  small, moving or out-of-focus glass at 32 to 64 `spp`: coloured speckle, which the denoiser smears into milky blotches on moving
+  pieces (on an out-of-focus glass coin at 64 samples dispersion alone is a third of the colour grain: chroma 1.97 with it, 1.27
+  without); `iridescence` 0.6 to 0.9 gives a coloured rim without it. Draft draws the glass without the spectral split.
+- **Draft vs Final glass & liquids:** Final path-traces all of the above physically. **Draft** glass refracts what is behind it with Beer–Lambert `attenuationColor`/`attenuationDistance` tint over path depth, renders exact sharp mirror images (**glints**) of area panels, discs, suns and sized spots on smooth glass (`roughness ≤ 0.1`), draws held liquids/ice as a clean tinted column before the outer container glass so bottles show their amber level accurately in Draft, mirrors the glass and liquid on a glossy surface under them (`roughness`/`coatRoughness < 0.4`, flat top ≥ 0.01 m²) only when that surface has a material of its own and the glass stands on it (its foot within 5 mm of the top): a glossy material shared with other objects, or glass hovering over the top, reads black under the glass in Draft and the liquid dark at its foot (measured: 16 of 255 where Final reads 114; with its own material and the foot on it, 107), and applies the same Draft glass shader to imported glTF transmissive materials. Still verify thick/nested refraction, caustics and final polish on Final stills (`render-still` with `"mode": "final"`).
 
 #### Cloth (`fabric`)
 
@@ -686,11 +680,13 @@ Three.js and Blender names do not work here: `emissive` is `emission`, `emissive
 
 - `fabric` gives a surface the threads' relief, the crevices between them and each thread's own shade, at a scale no texture bake can
   hold, and a cloth's response: a soft sheen at grazing angles, a weak specular, fully rough (the material's own `sheen`, `specular`,
-  `roughness` win). Without it a sofa reads as grey clay or vinyl and a rug as a printed mat.
-- `weave`: `plain` (linen, cotton), `twill` (diagonal: denim, upholstery), `basket` (two by two: woven upholstery), `knit` (V stitches
-  in columns: a throw, a jumper), `pile` (tufts: a wool rug, velvet, towelling). `threads` [300] per metre: fine linen 300 to 600,
-  upholstery 150 to 300, a chunky knit 60 to 120, a rug's pile 300 to 800. `relief` [1] 0 to 2, `contrast` [0.5] how dark the
-  crevices are, `variation` [0.5] how much the yarn's shade varies: a thread's shade drifts along its run a few crossings at a time,
+  `roughness` win). Without it woven cloth reads as grey clay or vinyl and a pile as a printed mat.
+- **Cloth that reads as woven, knitted or tufted** (any upholstery, throw, curtain, garment, rug): `weave` picks the structure:
+  `plain` (linen, cotton), `twill` (diagonal: denim, upholstery), `basket` (two by two: woven upholstery), `knit` (V stitches in
+  columns: a throw, a jumper), `pile` (tufts: a wool rug, velvet, towelling). `threads` [300] per metre sets the scale: more → a finer
+  cloth, fewer → coarser (fine linen 300 to 600, upholstery 150 to 300, a chunky knit 60 to 120, a pile 300 to 800). `relief` [1]
+  0 to 2: 0 flat, 1 a real weave, 2 a coarse one. `contrast` [0.5]: more → darker crevices between the threads. `variation` [0.5]:
+  more → a more heathered yarn, its shade varying more: a thread's shade drifts along its run a few crossings at a time,
   soft heathered patches of a few threads, and the dye lot and the yarn's twist wander over a hand's width, none of it lined up with
   the weave, so from across a room the cloth reads as an uneven woven texture, not a printed check.
 - It follows the mesh's own uv in metres (every op's mesh has it; `uvBox` after ops that rebuild one). It goes over a texture graph
@@ -702,16 +698,21 @@ Three.js and Blender names do not work here: `emissive` is `emission`, `emissive
 
 ```json
 "materials": {
-  "screen": { "base": "#000000", "emission": "#ffffff", "emissionStrength": 3, "maps": { "emission": "/media/…/ui.png" } },
-  "bulb": { "base": "#fff3e0", "emission": "#ffd9a0", "emissionStrength": 12 },
-  "neon": { "base": "#200810", "emission": "#ff2a6a", "emissionStrength": 8 }
+  "monitor": { "screen": { "layer": "i-ui", "look": "monitor", "glow": 0.45, "strength": 1.2, "brightness": 1 } },
+  "sign":    { "base": "#000000", "emission": "#ffffff", "emissionStrength": 3, "maps": { "emission": "/media/…/sign.png" } },
+  "bulb":    { "base": "#fff3e0", "emission": "#ffd9a0", "emissionStrength": 12 },
+  "neon":    { "base": "#200810", "emission": "#ff2a6a", "emissionStrength": 8 }
 }
 ```
 
+- **Glowing screens (`screen` + `glow`):** for any monitor, phone, TV, tablet or UI that must stay readable, use `screen` (`url` or `layer`), **not** `maps.emission`. Set `"look": "monitor"` for a coated dark glass panel (`glass` [0.1], `blackLevel` [0.02], plus soft Draft desk spill unless `"light": false`), `strength` [1] for the light it throws onto the set/reflections, `brightness` [1, 0–4] for how bright the UI reads, and **`glow`** (`0–2`, default `0`, Draft & Final) for the soft optical lens halo around bright screens in dark rooms (`0.3–0.5` night halo lighting the bezel, `1.0` strong camera veil) while keeping the UI text sharp and color-accurate. Use `glow` rather than `filmed: true` or `rig.look.bloom` whenever readable screen UI should glow (full `screen` reference above).
+
 - `emission` is the colour the surface gives off (black, the default, is none) and `emissionStrength` multiplies it. In Final a glowing
-  surface is a real light: it lights what is around it, and the strength sets how much. A monitor in a dark room is about 1 to 2 (a
-  night desk scene uses 1.2 for its screen and 2 for glowing mouse pads), a bulb or a neon tube that lights the room 8 to 15 (its bulb
-  is 12), a city picture seen through a window at night 0.3 to 0.5. For a `screen` this is only the light it throws: its picture looks like the page at any strength (`brightness` and `filmed` in the `screen` bullet). An `emission` or `maps.emission` picture is filmed as a light, through the exposure and the look. Draft shows it glowing (with `rig.look.bloom`); of what glows, Draft
+  surface is a real light: it lights what is around it, and the strength sets how much.
+  **A glow that reads, or a glow that lights the room** (any emissive part): `emissionStrength` 1 to 2 gives a part that glows in the
+  dark and throws a little light on what is next to it (a monitor, a lit pad, a key); 8 to 15 a source that lights the room (a bulb,
+  a neon tube); 0.3 to 0.5 a lit picture seen far off (a night city through a window). More → it lights more of the set in Final and
+  blooms more; below the scene's own light it reads as paint, not as a lamp. For a `screen` this is only the light it throws: its picture looks like the page at any strength (`brightness` and `filmed` in the `screen` bullet). An `emission` or `maps.emission` picture is filmed as a light, through the exposure and the look. Draft shows it glowing (with `rig.look.bloom`); of what glows, Draft
   lights the set only from the four brightest small parts (under about 20 cm across, no picture: a bulb in a lampshade, so the shade
   glows from inside), out to 15 times their radius (at least 40 cm) and without shadows, and not from a part shut in by an opaque object a few times its
   size (a bulb in a metal lamp head, a pad under keys): give such a lamp a `spot` or `point` light for its Draft light. A light inside its
@@ -723,8 +724,10 @@ Three.js and Blender names do not work here: `emissive` is `emission`, `emissive
   tinted, and `base` dark so the screen is black where the picture is.
 - A page, a UI or text the viewer must read on a surface: use `screen` (`url` or `layer`), not `maps.emission`: a `screen` is drawn as
   the picture itself, sharp and in its own colours.
-- A small glowing object needs many samples to light a room without speckles; for a lamp, put a `point` light inside the bulb as well
-  and keep the bulb's own `emissionStrength` for how it looks.
+- A small glowing object needs many samples to light a room without speckles; for a lamp, add a light for the room's light and keep
+  the bulb's own `emissionStrength` for how it looks: a `spot` with a `radius` about the bulb's, placed in the bulb, or a light just
+  outside the bulb in the shade's opening (a `point` shut inside a bulb mesh gives nothing unless the bulb has `castShadow: false`,
+  [Lights in the scene](#lights-in-the-scene)).
 - A lamp shade that glows from the bulb inside is `translucency` (below) with a `point` light inside, not emission.
 
 ### Procedural materials
@@ -792,7 +795,7 @@ Presets (every number keyable through `keys`, as an object's fields are):
 - A preset brings plain fields where it needs them (lacquered wood a `coat`, fabric and leather `sheen`); the material's own fields win, and any other material field (`coat`, `sheen`, `transmission` …) works beside a graph. `base`, `roughness` and `metalness` on the material multiply the graph's maps; leave them out.
 - Wear and dirt follow the object's shape, so such a graph bakes **per object**, on an atlas of the object's own (a second uv set made for it): edges are found from the mesh itself (a bevelled corner and a sharp one wear alike), cavities and nearby objects by rays against the whole scene as it stands at the scene's time, height and direction in the world. With wear and dirt at 0 a preset bakes once, **tiled** over the mesh's uv like a picture (repeated by `uvScale`), and every object wearing it shares it. A per-object bake never repeats: `"space": "object"` in `graph` asks for one without wear or dirt (a big floor with no visible tiling).
 - Patterns are sized for a uv in metres: give solids `uvBox` (or `uvPlanar`, `uvCylinder`) at scale 1; `uvScale` multiplies. Plaster, concrete, rust, plastic and leather read the object's space from three sides when they bake per object, so they need no uv and show no seams; wood, planks and fabric follow the uv's u as the grain or the warp.
-- `size` is the bake's width in texels, 256 to 4096. Leave it out and a per-object bake is sized for what the camera sees: a texel about one pixel of a 1080-line picture over nine tenths of what is seen of the object (over the shot, when the camera moves), so a wall far off gets 1024 and the same wall in a close-up 4096; an object the camera never sees gets 512; a tiled bake is 1024. Set `size` for a sharper close-up than that, or for a 4K render. Memory: a map is size² × 4 bytes and a third more for its mipmaps, three maps per bake (colour, roughness and metalness together, normal): 16 MB at 1024, 64 MB at 2048, 256 MB at 4096. The scene's maps share a budget, `textureBudget` in MB (256 when left out, next to `objects` on the Scene): the tiled bakes count in it, and past it the largest automatic per-object bake halves first, one step at a time, never below 512, so a close product shot keeps its 1:1 texels on the hero and gives up a little on the wall behind it (the texgraph product shot: 585 MB at the old sizes, 201 MB now; at 1080p the picture differs by under 1/255 on average, the plaster's finest trowel relief a little softer at 1:1). Sizes set by hand are never changed; raise `textureBudget` (or set `size`) for a 4K still. Objects with the same mesh and graph share one bake when the graph reads nothing of where they stand (no `ao`, `proximity`, `direction` or world `height`). Use sheets (`plane`, `grid`) for floors and walls whose back is never seen: a box spends half its atlas on its hidden faces.
+- `size` is the bake's width in texels, 256 to 4096. Leave it out and a per-object bake is sized for what the camera sees: a texel about one pixel of a 1080-line picture over nine tenths of what is seen of the object (over the shot, when the camera moves), so a wall far off gets 1024 and the same wall in a close-up 4096; an object the camera never sees gets 512; a tiled bake is 1024. Set `size` for a sharper close-up than that, or for a 4K render. Memory: a map is size² × 4 bytes and a third more for its mipmaps, three maps per bake (colour, roughness and metalness together, normal): 16 MB at 1024, 64 MB at 2048, 256 MB at 4096. The scene's maps share a budget, `textureBudget` in MB (256 when left out, next to `objects` on the Scene): the tiled bakes count in it, and past it the largest automatic per-object bake halves first, one step at a time, never below 512, so a close shot keeps its 1:1 texels on the object it is about and gives up a little on the wall behind it (measured on a product shot before a plaster wall: 585 MB with every bake at its full size, 201 MB under the default budget; at 1080p the picture differs by under 1/255 on average, the plaster's finest trowel relief a little softer at 1:1). Sizes set by hand are never changed; raise `textureBudget` (or set `size`) for a 4K still. Objects with the same mesh and graph share one bake when the graph reads nothing of where they stand (no `ao`, `proximity`, `direction` or world `height`). Use sheets (`plane`, `grid`) for floors and walls whose back is never seen: a box spends half its atlas on its hidden faces.
 - Bakes are kept by their numbers, like the geometry graph's nodes: changing one material bakes that one again. Wear and dirt are read where things stand when the scene is built (at its current time); objects that move in the shot carry their maps with them. A keyed number bakes again, in place, on every frame where its value changes (tens of milliseconds per object, about 80 at 2048 with wear and dirt); renders wait for it, so keep keyed graphs for things that change on screen.
 - The atlas is made once per mesh: up to 2,000 points by xatlas (tens of milliseconds to half a second), past that a quick one with an island per side the faces look to (milliseconds at any size, a few more seams).
 - Limits: instanced copies (`copyToPoints`), meshes with shape keys and meshes with translucency by group wear their graph tiled, with edges and cavities read as none; the still's `scene.warnings` says which. A GLB model keeps its own materials unless the object names a `material`, which each of its meshes then wears on an atlas of its own (skinned and morphing meshes tiled).
@@ -887,34 +890,42 @@ frame its numbers change, and Draft and Final read the same maps.
 - The library has ready ones: `neonEdges`, `neonEdgesRun`, `neonEdgesPulse`, `lavaNoise`, `plasmaNoise`, `livingStone`, `beamGlow`,
   `beamSheen`, `sweepGlow`, `sweepGlint` (`{ "preset": "neonEdgesRun" }` on a material; its `graph` fields go over the preset's).
 
-A worked example: neon letters with a lit stretch running across them and a glow that fades up, a wall panel with a beam, and a product
-with a gloss glint that crosses it twice. The floor is glossy, so all three show in it, and the glass pane in front of the word shows them
-through it.
+The looks they give, and which way each number moves them (every default in brackets):
 
-Film it with the Camera layer at `[0.03, 0.22, 0.95]` looking at `[0, 0.12, 0]`, fov 34 (the helper's `pose`).
+- **Neon along the edges** (`edgeGlow`: letters, a product's rims, a panel's frame, any mesh with edges): `width` [0.006] metres is
+  how far the glow reaches from an edge: more → a broader, softer glow, less → a thin line. `core` [0.3] is the white-hot line's share
+  of that width: more → a hotter, whiter line. `threshold` [22] degrees is the bend an edge needs before it glows: higher → only the
+  sharpest edges, lower → gentler bends light up too. `edges`: `convex` outer edges, `concave` inner corners, or `both`. `anim`
+  `steady`; `pulse` (`speed` pulses a second); `run`, a lit stretch `run` [0.25] of the object's length travelling along `axis`
+  (at `speed` 1 it runs every two seconds, so 0.5 is slower). Keyed from 0, `intensity` [7] fades the glow up with no bake.
+- **A band of light travelling along an object** (`motionBeam`: a panel, a bar, a product's side): `width` [0.22] is its share of the
+  object's length; `soft` [0.6]: 0 a hard band, 1 soft shoulders; `trail` [0.6] (0 to 4): more → a longer fading tail; `speed` [0.4]
+  passes a second, or `position` keyed by hand; `tint` [0.4]: more → the band colours the surface under it more, 0 leaves the surface
+  its own colour.
+- **A glint of gloss crossing a surface** (`sweep` or `motionBeam` with `"mode": "sheen"`: a packshot glint on any satin surface):
+  under the band the surface's `roughness` turns to `glossRoughness` [0.05], and the band still glows by `sheenGlow` [0.15] of
+  `intensity`. A satin surface (`roughness` 0.45 to 0.5, as the library's `sweepGlint`) under a low `glossRoughness` reads as gloss
+  passing over it; more `sheenGlow` (0.3 to 0.4) → a brighter, plainer band, 0 → only the gloss changes, with no glow of its own.
+  `angle` is its direction across the object (0 along x, 90 up y); `duration` the seconds a sweep takes, `gap` the seconds between
+  sweeps, `repeat` `loop` or `once`; `width` its share of the object, `core` its bright core's share of the band.
+- **Living noise: lava, plasma, smoke on glass, living stone** (`fractalNoise`): `scale` [14] cells a metre: more → finer; `octaves`
+  [5] layers of finer detail, `gain` [0.5] how strong each finer layer is; `type` `plain` clouds, `turbulent` folded, `ridged` sharp
+  crests; `contrast` [1.7] spreads it; `evolution` [0.35]: more → it boils faster in place, 0 still; `driftX/Y/Z` metres a second it
+  flows through the object. `emission` above 0 lights its bright end; `emissionFrom` [0.62] is where on the ramp the glow starts:
+  lower → more of the surface glows.
 
 ```json
-{
-  "env": { "hdri": "studio", "intensity": 0.15, "background": "#0b0c0f" },
-  "lights": [{ "id": "key", "type": "sun", "dir": [-0.5, 0.75, 0.6], "intensity": 1.2 }],
-  "materials": {
-    "neon": { "graph": { "preset": "edgeGlow", "color": "#4de3ff", "width": 0.004, "anim": "run", "speed": 0.5, "axis": "x", "run": 0.35,
-      "keys": { "intensity": [{ "t": 0, "v": 0 }, { "t": 1, "v": 8 }] } } },
-    "panel": { "graph": { "preset": "motionBeam", "axis": "x", "width": 0.22, "speed": 0.4, "intensity": 6, "tint": 0.4 }, "coat": 0.3 },
-    "bottle": { "graph": { "preset": "sweep", "mode": "sheen", "angle": 62, "start": 0.3, "duration": 1, "gap": 0.5, "intensity": 4, "sheenGlow": 0.4, "base": "#c8392b", "roughness": 0.5 }, "coat": 0.3 },
-    "floor": { "base": "#0e0f12", "roughness": 0.1, "coat": 0.6 },
-    "glass": { "transmission": 1, "roughness": 0.02, "ior": 1.5 }
-  },
-  "objects": [
-    { "id": "floor", "material": "floor", "graph": [{ "op": "plane", "size": [10, 10] }] },
-    { "id": "word", "material": "neon", "at": [0, 0.02, 0.1], "graph": [{ "op": "text", "text": "GLOW", "size": 0.1, "depth": 0.04, "bevel": 0.004 }, { "op": "smooth", "angle": 35 }],
-      "keys": { "rot": [{ "t": 0, "v": [0, -25, 0], "ease": "linear" }, { "t": 4, "v": [0, 25, 0] }] } },
-    { "id": "pane", "material": "glass", "at": [0.14, 0.09, 0.2], "rot": [0, -22, 0], "graph": [{ "op": "box", "size": [0.17, 0.2, 0.006] }] },
-    { "id": "wall", "material": "panel", "at": [0, 0.22, -0.35], "graph": [{ "op": "box", "size": [0.9, 0.42, 0.03], "bevel": 0.004 }] },
-    { "id": "product", "material": "bottle", "at": [-0.23, 0, 0.12], "graph": [{ "op": "lathe", "profile": [[0, 0], [0.046, 0], [0.052, 0.006], [0.052, 0.15], [0.03, 0.18], [0.017, 0.196], [0, 0.196]], "segments": 96 }, { "op": "smooth", "angle": 40 }] }
-  ]
+"materials": {
+  "neon":  { "graph": { "preset": "edgeGlow", "color": "#4de3ff", "width": 0.004, "anim": "run", "speed": 0.5, "axis": "x", "run": 0.35,
+    "keys": { "intensity": [{ "t": 0, "v": 0 }, { "t": 1, "v": 8 }] } } },
+  "beam":  { "graph": { "preset": "motionBeam", "axis": "x", "width": 0.22, "speed": 0.4, "intensity": 6, "tint": 0.4 }, "coat": 0.3 },
+  "glint": { "graph": { "preset": "sweep", "mode": "sheen", "angle": 62, "start": 0.3, "duration": 1, "gap": 0.5, "intensity": 4, "sheenGlow": 0.4, "base": "#c8392b", "roughness": 0.5 }, "coat": 0.3 },
+  "lava":  { "preset": "lavaNoise" }
 }
 ```
+
+Any mesh object wears one by its `material`: `{ "id": "word", "material": "neon", "graph": [{ "op": "text", "text": "GLOW", "size": 0.1,
+"depth": 0.04, "bevel": 0.004 }] }`. They show in a glossy surface beside them and through glass in front of them, as any glow does.
 
 - Cost: an object bake on the object's own atlas (as wear and dirt), sized for what the camera sees but at most 1024 texels unless
   `size` asks for more (a 4K close-up: `"size": 2048`); the surface it reads is made once and kept while the material plays, so a frame
@@ -932,13 +943,26 @@ Film it with the Camera layer at `[0.03, 0.22, 0.95]` looking at `[0, 0.12, 0]`,
 
 ```json
 "materials": {
-  "shade": { "base": "#efe3cc", "roughness": 0.9, "translucency": 0.7, "doubleSided": true },
-  "wax": { "base": "#f2e7d3", "roughness": 0.35, "subsurface": 1, "subsurfaceRadius": [1, 0.85, 0.6], "subsurfaceScale": 0.03 }
+  "sheet": { "base": "#efe3cc", "roughness": 0.9, "translucency": 0.7, "doubleSided": true },
+  "waxy": { "base": "#f2e7d3", "roughness": 0.35, "subsurface": 1, "subsurfaceRadius": [1, 0.85, 0.6], "subsurfaceScale": 0.03 }
 }
 ```
 
-- `translucency` (0 to 1) is for thin sheets: curtains, lampshades, paper, leaves. That share of the diffuse colour lets light through to the other side, in `translucencyColor` (default: `base`, with its map). Make the sheet `doubleSided`. A `point` light inside a translucent shade lights the shade and, in Final, the room through it; sun behind a curtain throws its colour on the floor. A sheet stops a light's beam and glows with it: it throws a shadow in Draft and Final alike, and another sheet in that shadow is lit by its glow, so light through two petals is a deeper colour, not black.
-- `subsurface` (0 to 1) is for things light goes into: skin, wax, soap, marble, milk, jade. It is Blender's Subsurface Weight: `subsurfaceRadius` `[r, g, b]` is how far each colour travels, in metres before `subsurfaceScale` (defaults `[1, 0.2, 0.1]` and 0.05, as Blender), `subsurfaceAnisotropy` -0.9 to 0.9. The colour is `base`. Use a closed mesh; the radius must be small against the object (a few millimetres for a 10 cm thing) or it turns to jelly. Starting points: skin `[1, 0.35, 0.2]` × 0.02, wax `[1, 0.85, 0.6]` × 0.03, soap `[0.8, 1, 0.9]` × 0.012, marble `[1, 1, 1]` × 0.008.
+- **A thin sheet that glows with the light behind it** (curtains, lampshades, paper, leaves, petals, a card): `translucency` (0 to 1)
+  is the share of the diffuse light that passes to the other side, in `translucencyColor` (default: `base`, with its map); the rest
+  is reflected on the lit side. Make the sheet `doubleSided`. More `translucency` → the far side glows brighter and the lit side reads
+  darker; 0 is an opaque sheet. A light behind the sheet throws the sheet's colour on what lies past it: a `point` light inside a
+  translucent shade lights the shade and, in Final, the room through it; sun behind a curtain throws its colour on the floor. A sheet
+  stops a light's beam and glows with it: it throws a shadow in Draft and Final alike, and another sheet in that shadow is lit by its
+  glow, so light through two layers is a deeper colour, not black.
+- **Light that goes into a body and comes out soft** (skin, wax, soap, marble, milk, jade, fruit): `subsurface` 1 (0 to 1, Blender's
+  Subsurface Weight) on a closed mesh. The colour is `base`. `subsurfaceRadius` `[r, g, b]` is how far each colour travels inside, in
+  metres before `subsurfaceScale` (defaults `[1, 0.2, 0.1]` and 0.05, as Blender), so the colour with the largest radius is the one
+  that shows where light comes out far from where it went in (thin parts, the soft edge of a shadow). More `subsurfaceScale` → the
+  light travels further: softer, more see-through, thin parts glowing; too large against the object and it turns to jelly (keep
+  radius × scale to a few millimetres on a 10 cm thing). Less → closer to an opaque painted surface. `subsurfaceAnisotropy` -0.9 to
+  0.9 scatters forward (+) or back (−) inside. Starting points by look: skin `[1, 0.35, 0.2]` × 0.02, wax `[1, 0.85, 0.6]` × 0.03,
+  soap `[0.8, 1, 0.9]` × 0.012, marble `[1, 1, 1]` × 0.008.
 - Final traces both for real (a random walk inside the mesh for subsurface). Draft approximates: light wraps past the shadow edge for subsurface, and a sheet glows from behind and casts a lighter shadow for translucency. A material has one or the other; with both, `subsurface` wins. A `.blend` import carries Principled Subsurface, and a Translucent BSDF mixed into a Principled at a set amount becomes `translucency`.
 
 ### Thin film, real metals, brushed metal, round edges: `iridescence`, `metal`, `anisotropy`, `roundEdges`
@@ -947,42 +971,119 @@ Film it with the Camera layer at `[0.03, 0.22, 0.95]` looking at `[0, 0.12, 0]`,
 "materials": {
   "bubble": { "base": "#ffffff", "roughness": 0, "transmission": 1, "ior": 1, "iridescence": 1, "iridescenceThickness": 380 },
   "oil": { "base": "#0e0e10", "roughness": 0.08, "iridescence": 1, "iridescenceIOR": 1.45, "iridescenceThickness": [250, 750] },
-  "cap": { "metal": "gold", "roughness": 0.18 },
+  "gold": { "metal": "gold", "roughness": 0.18 },
   "brushed": { "metal": "aluminium", "roughness": 0.18, "anisotropy": 0.8 },
-  "dial": { "metal": "aluminium", "roughness": 0.2, "anisotropy": 0.85, "brush": "spun" },
+  "turned": { "metal": "aluminium", "roughness": 0.2, "anisotropy": 0.85, "brush": "spun" },
+  "spunGrating": { "metal": "aluminium", "roughness": 0.1, "diffraction": 0.6, "gratingSpread": 0.25, "brush": "spun" },
+  "foilGrating": { "metal": "aluminium", "roughness": 0.08, "diffraction": 0.7, "brush": "linear" },
   "part": { "base": "#2a4f8a", "roughness": 0.25, "roundEdges": 0.004 }
 }
 ```
 
-- `iridescence` (0 to 1) is a thin film on the surface: soap, oil, coated glass, heat-tinted or coated metal. Its colour turns with the angle and with `iridescenceThickness` in nanometres (default 400; 200 to 800 shows colours, thicker turns pastel). `iridescenceIOR` is the film's own (default 1.33 soap water, 1.45 oil, 1.4 a lens coating). A pair `[min, max]` lays a soft swirl of thicknesses over the surface, so the colours run in bands (needs uvs; `iridescenceSeed` [1] moves the swirl). A soap bubble is `transmission: 1, ior: 1, roughness: 0, iridescence: 1` (both sides of a film are drawn by themselves, no `doubleSided` needed; it casts no shadow); a coated bottle is glass with `iridescence` 0.5 to 1. The rim of a bubble turns green, gold and magenta as in Cycles. In the editor, glass and bubbles in front of an empty, see-through background keep their reflections and rims when the layer is composited, in the preview, Draft and Final: what they reflect goes over the layers below as light.
+- **Colours that turn with the angle** (soap, oil on water, coated glass and lenses, heat-tinted or coated metal): `iridescence`
+  (0 to 1) is a thin film on the surface. `iridescenceThickness` in nanometres picks the colours (default 400): 200 to 800 shows
+  colours, thicker turns them pastel. `iridescenceIOR` is the film's own (default 1.33 soap water, 1.45 oil, 1.4 a lens coating). A
+  pair `[min, max]` lays a soft swirl of thicknesses over the surface, so the colours run in bands; a wider pair → more colours side
+  by side (needs uvs; `iridescenceSeed` [1] moves the swirl). A free-standing film (a bubble) is `transmission: 1, ior: 1, roughness:
+  0, iridescence: 1` (both sides of a film are drawn by themselves, no `doubleSided` needed; it casts no shadow): its rim turns green,
+  gold and magenta as in Cycles. A coloured rim on clear glass is glass with `iridescence` 0.5 to 1; it gives the rim without the
+  colour grain of `dispersion` ([glass](#glass-and-liquids)). In the editor, glass and bubbles in front of an empty, see-through background keep their reflections and rims when the layer is composited, in the preview, Draft and Final: what they reflect goes over the layers below as light.
 - `metal` makes a real metal from its complex index of refraction: `gold`, `silver`, `copper`, `aluminium`, `chrome`, `iron`, `titanium`, or `{ "n": [r, g, b], "k": [r, g, b] }` for any other (or `metalN` and `metalK` beside it; Blender's Metallic BSDF Physical Conductor numbers work as they are). It sets `metalness` 1 and the colour, so leave `base` out; `roughness`, `coat`, `iridescence` and maps work as usual. Its edges keep the metal's own colour, which a `base` colour on `metalness: 1` cannot.
-- `anisotropy` (0 to 1) is brushed metal: highlights stretch across the brush lines. `brush: "linear"` (default) runs the lines along `brushAxis` in the object's own space (default `[1, 0, 0]`); `brush: "spun"` lays them in circles around `brushAxis` (default `[0, 1, 0]`), the turned look of a watch dial, a pan base or a speaker cap, whose highlight is a streak through the middle. `anisotropyRotation` turns the lines (degrees). 0.6 to 0.9 with `roughness` 0.15 to 0.3 reads as brushed.
-- `roundEdges` (metres) rounds a mesh's sharp edges at render time, in the shading only: CAD parts, boxes and extrusions catch a thin highlight along every edge as a product shot's bevelled ones do. 0.002 to 0.01 for objects of 10 to 30 cm; keep it under a third of the thinnest wall. Draft and Final both round them (Draft from the mesh's sharp edges worked out once when the scene builds, up to 200 000 triangles a mesh; past that Draft shows the edges sharp and `scene.warnings` says so), and only edges of the same object round; for a silhouette that is round too, model it with the `bevel` op. It costs Final time where such objects fill the frame (+50 to 70 % on a close product shot of such parts), so give it to the hero objects, not the room.
+- **A brushed streak instead of a round highlight** (any metal with a grain): `anisotropy` (0 to 1) stretches highlights across the
+  brush lines; 0.6 to 0.9 with `roughness` 0.15 to 0.3 reads as brushed. More `anisotropy` → a longer streak (0: a round highlight);
+  more `roughness` → a wider, softer streak. `brush: "linear"` (default) runs the lines along `brushAxis` in the object's own space
+  (default `[1, 0, 0]`); `brush: "spun"` lays them in circles around `brushAxis` (default `[0, 1, 0]`), the turned look (discs,
+  dials, pan bases, speaker caps), whose highlight is a streak through the middle. `anisotropyRotation` turns the lines (degrees).
+- **A thin bright line along every edge** (CAD parts, boxes, extrusions; the bevelled edges of a product photograph): `roundEdges`
+  (metres) rounds a mesh's sharp edges at render time, in the shading only. 0.002 to 0.01 for objects of 10 to 30 cm; more → a wider,
+  softer line, less → a finer one; keep it under a third of the thinnest wall. Draft and Final both round them (Draft from the mesh's sharp edges worked out once when the scene builds, up to 200 000 triangles a mesh; past that Draft shows the edges sharp and `scene.warnings` says so), and only edges of the same object round; for a silhouette that is round too, model it with the `bevel` op. It costs Final time where such objects fill the frame (+50 to 70 % on a close product shot of such parts), so give it to the hero objects, not the room.
+- **Rainbows that split out of the light and move with it** (anything with fine grooves: discs, dials, holographic foils and
+  labels, turned caps, a spectroscope's grating): `diffraction`, steered as [the next section](#rainbows-from-a-grating-diffraction-gratingpitch-gratingspread) shows.
 - A `.blend` import carries Principled Thin Film (thickness and IOR) and a Metallic BSDF set to Physical Conductor (its n and k, as `metal`).
 
-### Car paint, dust and toon: `flakes`, `coatBump`, `dust`, `toon`
+#### Rainbows from a grating: `diffraction`, `gratingPitch`, `gratingSpread`
+
+`diffraction` (0 to 1) lays a diffraction grating under a material's reflection, on any mesh. Light splits into its colours as a
+real grating splits it, so the rainbow moves with the lights and the camera: each light draws its own band, the colours running
+across the grooves, with a fainter second and third rainbow beside the first. The value is the share of the reflection that goes
+into the rainbows; the rest stays a mirror. `gratingPitch` is the groove spacing in micrometres (default 1.6). `gratingSpread`
+(0 to 1, default 0) scatters the rainbow along the grooves; the plain mirror reflection stays sharp. The grooves follow the brush
+lines: `brush: "spun"` (the default with `diffraction`) lays them in circles round `brushAxis` through the object's origin, so put
+the origin at the circles' centre; `"linear"` runs them straight along `brushAxis`; `anisotropyRotation` turns them. `anisotropy`
+may stay 0. A band lies where the grating's angle holds, not where the mirror reflection is: across the grooves, sin θ(out) =
+sin θ(in) + m·λ / pitch, angles from the surface's normal, order m = ±1, ±2… Final traces it one wavelength a path (as
+`dispersion`): 256 `spp` or more, 1024 for a close-up that fills the frame. Draft shows the plain mirror without the rainbow.
+
+Steer it by the look you want:
+
+- **Spectral cones: sharp lines of pure colour** (fans out of the centre of spun grooves, straight stripes across linear ones):
+  `gratingSpread` 0 with small lights (a few centimetres) or lights and camera far off. Each band then shows only on the line
+  where the light and the view line up, hard-edged. Avoid big soft lights here: they fill the lines into a white core. From far
+  away (a long lens, lights metres off) every band is a straight fan whatever the light's shape and keeps one colour along its
+  whole length.
+- **Soft arcs that follow the grooves and fade out at their ends** (how a grating photographs up close): `gratingSpread` 0.15 to
+  0.4 with the camera close (15 to 25 cm, a wider lens, `fov` about 30) or the lights close (20 to 50 cm), so the grating's angle
+  changes across the surface. More `gratingSpread` → longer, softer arcs and more of the surface in colour; above 0.5 colour floods
+  the whole surface. Avoid `gratingSpread` 0 up close (the bands read as a gradient painted on) and the long lens far away (the
+  arcs straighten into fans).
+- **Iridescent sheen (a light core with coloured edges) or the full saturated spectrum:** the light's size against the
+  rainbow's own width decides (the first rainbow spans about 13° at pitch 1.6). A light wider than that (20 cm or more at 0.5 m)
+  → a light core with coloured edges, the pearly look; narrower (12 cm or less at 0.5 m) → the whole spectrum, every colour
+  saturated. Brighter → paler: once a band clips it turns white and its colour goes pastel. Keep the band's light under clipping
+  (a frame with 5 % of its pixels clipped lost its colours; under 0.5 % kept them).
+- **More colour or more mirror:** `diffraction` 0.4 to 0.7 keeps a mirror with rainbows in it. More → more of the reflection is
+  colour and less is mirror; at 1 no plain mirror is left. Less → the rainbows fade into a plain metal.
+- **A wider or a tighter rainbow:** smaller `gratingPitch` → each rainbow spreads wider and lies farther from the mirror
+  reflection, and fewer orders fit (0.74 gives single wide rainbows). Below about 0.5 the first rainbow turns back toward the
+  light's own side, so only a camera near the light sees it, and its red end needs the light low across the surface. Larger
+  `gratingPitch` → the colours crowd close to the mirror reflection and the orders overlap (1.6 shows a first, a fainter second and
+  a third; far larger pitches blur them toward white fringes).
+- **Softer bands:** soften with `gratingSpread` and a bigger light, not with `roughness`. Raising `roughness` to soften washes
+  the colour grey (0.2 already reads grey); keep it 0.05 to 0.12. A scratch mask in a `graph` may vary it inside that range (a
+  `roughness` on the material multiplies the graph's map).
+- **What carries the rainbow:** it is a share of the reflection, so it is as strong as the reflection under it. A metal
+  (`aluminium`, `silver`) gives it full strength, `gold` warms it, a plastic's weak reflection gives a faint one. A clear `coat`
+  over it (a disc's polycarbonate, a laminated foil) adds a plain mirror layer on top: a sharper white reflection over the colours.
+- **Lights that lay the bands:** with the camera looking down at 50 to 60°, lights low behind the surface (5 to 25° up, 0.3 to
+  0.6 m off) throw the first rainbow toward it; thin strips higher over the far side add light cores to those bands. Each light
+  draws its own band, so the band count is the light count. Link them to the grating (`"lights": ["<tag>"]` and the tag on the
+  object) so they do not light the rest of the set.
+- **Lamps that must not show on it:** a lamp the surface mirrors (one above it) reads as a light bulb lying on it. Put set lamps low
+  at the side with the grating's tag in their `excludes`, or give them `visibility: {"reflection": false}`. A lamp close to the
+  surface (about 0.4 m) also throws its own first rainbow across it. A lamp that must show as a round spot in it goes about 2 m away
+  along its mirror line: its reflection is a virtual image at the camera's distance plus the lamp's, so depth of field blurs it
+  into a wash; `fStop` 16 to 22 keeps it round and sharp. A spot that must look a given size takes a round lamp (`"circular":
+  true`) `width` = 2 × (camera distance + lamp distance) × tan(the spot's angular radius); a surface tilted by some angle moves its
+  spot by twice that angle, so keep the surface under it flat.
+
+### Metallic flake paint, dust and toon: `flakes`, `coatBump`, `dust`, `toon`
 
 ```json
 "materials": {
-  "carRed": { "base": "#8c0d10", "coat": 1, "coatRoughness": 0.03, "flakes": { "amount": 0.7, "size": 0.15 }, "coatBump": 0.3 },
-  "dustyCrate": { "base": "#262a30", "roughness": 0.35, "dust": { "amount": 0.8 } },
+  "flakeRed": { "base": "#8c0d10", "coat": 1, "coatRoughness": 0.03, "flakes": { "amount": 0.7, "size": 0.15 }, "coatBump": 0.3 },
+  "dusty": { "base": "#262a30", "roughness": 0.35, "dust": { "amount": 0.8 } },
   "cel": { "base": "#ff7a1a", "toon": { "steps": 3, "outlineWidth": 3 } }
 }
 ```
 
-- Car paint is three layers: the paint (`base`), metallic `flakes` in it, and a clear coat (`coat`, `coatRoughness`) with its own relief
-  (`coatBump`, orange peel). `flakes`: a number 0 to 1 (how many and how bright) or `{ amount [0.6], size [0.15] mm, spread [18]
-  degrees each flake's tilt, seed }`; each flake glints on its own where the light catches it, so a highlight sparkles and a sparkle runs
-  across the body. Unset `metalness` becomes 0.35 + 0.6 × amount and `roughness` 0.32. `coatBump`: a number 0 to 1 or `{ amount [0.4],
-  scale [4] mm, seed }`: the coat's reflection wobbles softly while the paint under it keeps its own (0.2 to 0.4 a factory finish, 0.7 a
-  respray); it needs `coat`. Both follow the mesh's uv in metres (`uvBox` on solids) and are two small maps made on the spot (no download).
+- **Glitter that sparkles in a highlight under a glossy coat** (car and bike bodies, a phone's back, nail polish, any painted
+  object): three layers, the paint (`base`), metallic `flakes` in it, and a clear coat (`coat`, `coatRoughness`) with its own relief
+  (`coatBump`, orange peel). `flakes`: a number 0 to 1 or `{ amount [0.6], size [0.15] mm, spread [18] degrees each flake's tilt,
+  seed }`; each flake glints on its own where the light catches it, so a highlight sparkles and a sparkle runs across the body. More
+  `amount` → more and brighter flakes; bigger `size` → coarser glitter; more `spread` → each flake tilts further, so flakes glint
+  over a wider range of angles and the sheen widens. Unset `metalness` becomes 0.35 + 0.6 × amount and `roughness` 0.32.
+- **A coat whose reflection wobbles softly** (orange peel): `coatBump`, a number 0 to 1 or `{ amount [0.4], scale [4] mm, seed }`,
+  moves the coat's reflection while the paint under it keeps its own; it needs `coat`. 0.2 to 0.4 reads as a factory finish, 0.7 as a
+  respray: more → a stronger wobble. `flakes` and `coatBump` follow the mesh's uv in metres (`uvBox` on solids) and are two small
+  maps made on the spot (no download).
   Final traces every flake, so the glitter averages over a pixel as a camera's does; Draft draws the same flakes (close up each flake,
   further off the grain of many in a pixel, their spread widening the sheen), so a paint's glitter and highlight read in Draft as in
   Final. `flakes` replaces `maps.normal`.
 - `dust` settles on what faces up: a number 0 to 1 or `{ amount [0.5], color ["#c9c2b4"], up [0.5] (1 lets it reach down the sides),
   seed }`: lighter, matte, in soft patches, thinner on steeper faces, following each object's shape. It makes the material a per-object
   texture graph of its own `base`, `roughness` and `metalness` (a material with a `graph` keeps its preset's own dirt and dust), so it
-  costs a bake at build and nothing per frame. A `coat` stays glossy over it: lower `coat` on a dusty car.
+  costs a bake at build and nothing per frame. More `amount` → more dust; more `up` → it reaches further down the sides. A `coat`
+  stays glossy over it: lower `coat` on a dusty surface.
 - `toon` is cel shading for motion design: `true` or `{ steps [3] bands of light, shade [0.35] the darkest band as a share of the colour,
   outline [true], outlineWidth [2] px, outlineColor ["#000000"] }`. The surface takes its light in hard bands of `base` and an outline
   follows its silhouette and creases at a constant width on screen. `ramp` gives the bands their own colours (`["#hex", …]` or
@@ -1090,12 +1191,15 @@ field of another type is ignored (the validator says so):
 subject ([Studio presets](#studio-presets-type-studio)); `highlight` places a light by where its reflection must land
 ([below](#put-the-highlight-where-you-want-it-highlight)).
 
-- Classic product light: a big `area` key 30 to 60 degrees to one side of the camera and a little above, aimed at the subject; a `spot`
-  or a strip `area` behind the subject for a rim on glass edges; the environment low (0.1 to 0.3) for fill. A key standing right behind
-  the camera lights the subject flat. The still's critique says where each light stands against the shot ([Check your work](#check-your-work)).
+- **Shape with a bright edge, on any subject** (a product, a prop, a face): a big `area` key 30 to 60 degrees to one side of the
+  camera's line and a little above, aimed at the subject; a `spot` or a strip `area` behind the subject for a rim along glass and
+  glossy edges; the environment low (0.1 to 0.3) for fill. A key moved toward the camera's line lights the subject flatter (right
+  behind the camera: flat); a bigger key → softer shadow edges and broader highlights; more environment → lighter shadows. The
+  still's critique says where each light stands against the shot ([Check your work](#check-your-work)).
 - `spread` in degrees on an `area`. `intensity` is the light leaving the panel straight out, so a narrow spread keeps its power only if you raise it by `tan(h) / (tan(h) - h)`, where `h` is half the spread in radians. That is how a Blender light comes across.
-- `texture: { "image": url }` or `{ "pattern": "window" }` (or `blinds`, `leaves`) on a `spot` or `area`: the spot projects it, the
-  panel wears it. In Draft and Final alike a panel's picture lights each point with the part of it that point sees: the floor under a
+- `texture: { "image": url }` or `{ "pattern": "window" }` (or `blinds`, `leaves`; on an `area` also `softbox`) on a `spot` or `area`: the
+  spot projects it, the panel wears it. `softbox` is a diffused softbox, brightest in its middle and falling to an eighth at its edges: in
+  glass and chrome it reads as a shaped highlight, not a flat white card (it sheds about half the light of a bare panel: raise `intensity`). In Draft and Final alike a panel's picture lights each point with the part of it that point sees: the floor under a
   stained-glass panel takes each pane's colour, and a glossy surface reflects the picture. `gobo: { "pattern" | "image", "distance", "scale", "rotation", "extent" }` on any light puts real geometry between it
   and the set, out of frame, so the shadow carries the pattern.
 - `castShadow: false` on any light: it lights but throws no shadow.
@@ -1105,10 +1209,49 @@ subject ([Studio presets](#studio-presets-type-studio)); `highlight` places a li
   moves (its keys, a body that falls), in Draft and Final.
 - A light inside a closed object (a bulb in its glass, a point light in a candle's flame) is shut in by it: give that object
   `castShadow: false` so the light gets out. In Final a point light inside a closed glass jar does light the table through the glass.
-- A light itself is never drawn: a panel or a bulb inside the frame is invisible to the camera, in Draft and Final. Glossy surfaces
-  and glass reflect an `area` panel in Final (the long highlight of a strip softbox on a bottle). To see a lamp, model it and give it
-  `emission`.
+- A light itself is not drawn: a panel or a bulb inside the frame is invisible to the camera, in Draft and Final (an `area` with
+  `visibility.camera`, below, is the one exception, Final only). Glossy surfaces and glass reflect an `area` panel in Final (the long
+  highlight of a strip softbox on a bottle), and glass and liquids show one that stands behind them, at its full brightness (a strong backlight
+  seen through clear glass is a white card). To see a lamp, model it and give it `emission`.
+- `visibility` on an `area` (Final): what sees the panel itself; the light it sheds is the same either way. `{ "refraction": false }`: a
+  backlight glows through a drink and lights it, but its flat panel is not seen in the glass. `{ "reflection": false }`: a key lights the
+  bottle without its white card in the glass or chrome (rough sheen still catches some). `{ "camera": true }`: the camera sees the panel
+  straight (a light box in the frame). Defaults: camera false, reflection and refraction true.
+- **Clear glass that shows only the highlights you choose** (crystal, bottles, a drink, any clear body): the lights that only light
+  keep `visibility: { "refraction": false }`; the few whose shape should read in the glass wear `texture: { "pattern": "softbox" }`
+  (a shaped highlight, not a flat white card).
 - Light from a glowing surface (a screen, a bulb's glass) is the material's `emission` ([glowing surfaces](#glowing-surfaces)).
+
+### Calm, soft light from a lamp in the set
+
+A lamp the shot shows (a table lamp, a sconce, a pendant, a desk light) lights the set from close by, beside detail, and in a moving
+Final shot its noise shows as shimmer on what stands near it. What steers it:
+
+- **One soft source per fixture**: one larger soft `area` (`circular: true`) placed clear of the shade, no mesh through it, and modest
+  `emission` on the shade for the glow the camera sees ([glowing surfaces](#glowing-surfaces)); a second light only for a role that
+  does not overlap it (a wash up the ceiling, a rim). Avoid a ring of three or four small outward-facing panels (8 to 15 cm) round the
+  shade: each bounce samples one light, and from any point beside the lamp the panels facing away give nothing, so about 75 % of the
+  lamp's direct-light samples are wasted, while the near small panel's light, falling off as 1/r², is noisy on detail close to it (the
+  nearest prop shimmers even at 128 samples). More small panels on one fixture → more shimmer at the same `spp`; one bigger panel →
+  softer shadows and calmer light. Measured on a moving desk shot (32 samples, 720p): one 0.34 m circular `area` in place of four
+  small panels cut the frame-to-frame boiling on the nearest prop by 17 % (0.954 → 0.790, P99 18.19 → 13.19) and on the wall behind it by 10 % (0.360 → 0.324) at nearly twice the prop's
+  brightness (mean 85 → 156), and traced 12 to 16 % faster (6.86 → 6.00 s a frame).
+- **Fewer, larger lights for the whole set**: start with one key (a `sun`, or an `area` of 0.35 to 0.8 m) and a low environment fill,
+  and add a light only for a role no other light plays (a practical lamp, a rim, the sky in a window).
+- **A lamp that lights the room past its shade**: a `point` light has no size, so its shadows stay hard; inside an opaque shade (an
+  imported model's) the shade cuts its light into a hard scalloped cone on the wall, and props at its sides fall dark. Light the room
+  from a soft `area`, or a `spot` with `radius`, placed clear of the shade. A shade that is a translucent sheet
+  ([`translucency`](#light-through-a-sheet-light-into-a-body-translucency-and-subsurface)) lets a light inside it light the room in
+  Final.
+- **Fine detail beside a close bright lamp** (needles, spines, thin twigs, fine grass): detail thinner than a pixel at 1080p shimmers
+  under any camera or light move, as its normals and colour alias from frame to frame; neither the denoiser nor the video's steadying
+  of each frame against the one before holds it, only more samples a pixel. Put smooth or broad-leaved surfaces next to a close lamp
+  and keep fine detail further from it.
+- **`clamp` against fireflies** (`rig.render.clamp`, Final): it caps each sample's brightness, so a lower value takes out more
+  fireflies and more of the real light that arrives along rare bright paths. Gem, dew and caustic close-ups: 0 (`clamp` 6 already
+  takes over half of a catch-lit drop's glow: [glass](#glass-and-liquids)). A room lit by the light it bounces: 0 (it takes that
+  light's energy, a darker, blotchy picture: [rooms](#rooms-and-furniture)). A dark interior with close lamps or fog, where rare
+  fireflies stay after the denoiser: 2.0 to 3.0.
 
 ### Light in a lighting designer's units: `kelvin`, `power`, `lumens`, `ies`
 
@@ -1176,12 +1319,12 @@ One entry stands for a whole studio set-up, sized to the subject and placed agai
 { "id": "studio", "type": "studio", "preset": "bottleStrip", "subject": "bottle", "intensity": 1 }
 ```
 
-| `preset` | Lights (each an `area` light named `<id>.<part>`) | For |
+| `preset` | Lights (each an `area` light named `<id>.<part>`) | The look |
 |---|---|---|
-| `threePoint` | `key` 45 degrees to one side and 30 up, `fill` big and soft on the other side (no shadow), `rim` strip behind | people, products, anything |
-| `topSoftbox` | `top` a big panel overhead, `fill` low and soft in front (no shadow) | table tops, food, cosmetics, packshots |
-| `rim` | `left` and `right` strips behind | outlines, dark subjects on dark |
-| `bottleStrip` | `left` and `right` tall narrow strips a little behind the sides, `top` soft overhead (no shadow) | glass and glossy bottles: a clean line down each edge |
+| `threePoint` | `key` 45 degrees to one side and 30 up, `fill` big and soft on the other side (no shadow), `rim` strip behind | form from one side, soft shadows, an edge of light behind: anything |
+| `topSoftbox` | `top` a big panel overhead, `fill` low and soft in front (no shadow) | soft light from above, open fronts: things seen from above or on a table top |
+| `rim` | `left` and `right` strips behind | an outline of light on both edges: a dark subject on dark |
+| `bottleStrip` | `left` and `right` tall narrow strips a little behind the sides, `top` soft overhead (no shadow) | a clean bright line down each edge of a glossy or glass body |
 
 - `subject` (an object id) sizes and aims them: its box, children included. Left out: every object no wider than 2 m (floors and walls
   left out). `side` ["left"] is the key's side as the camera sees it; `distance` [1] scales how far they stand; `intensity` [1] scales
@@ -1302,8 +1445,8 @@ render, no compositing program.
 Next to `scene`, the Scene layer's `rig` carries a set of its own: a backdrop
 (`cyclorama`), Rig lights (`lights`) and an environment (`env`). They stand in the same world as the scene's objects, lit and traced like
 them. A Scene built in metres usually turns the first two off (`"cyclorama": { "shape": "none" }`, `"lights": []`) and lights itself
-with `scene.lights` and `scene.env`. The editor's Scene panel starts a new Scene from a Rig look (a backdrop and Rig lights), so users'
-projects often have them. Field help: `GET /api/world3d/help?path=rig.cyclorama.<field>` (`rig.lights`, `rig.env`).
+with `scene.lights` and `scene.env`. A Scene the editor adds starts with three white Rig lights, the neutral studio environment and no
+backdrop (`shape: "none"`); a backdrop or a Rig look (Studio Room, …) is the user's pick, so users' projects often have them. Field help: `GET /api/world3d/help?path=rig.cyclorama.<field>` (`rig.lights`, `rig.env`).
 
 **Backdrop** (`rig.cyclorama`): `shape` `cyc` [default] | `floor` | `wall` | `corner` | `room` | `cylinder` | `dome` | `disc` | `none`;
 `width` [3.4], `height` [1.6], `depth` [1.8] in multiples of the composition height (0.01–100, so a backdrop keeps its size at any
@@ -1379,6 +1522,10 @@ only so old projects open: never write it).
 
 The editor's Draft preview leaves shadows out unless the Rig's `"render": { "draftShadows": true }` (next to `renderer` and `scene`) asks for them, because they are about half of what a big frame costs, so a shadow missing from the preview is not a fault. Renders and stills always have them, in Draft and Final. A light with a pattern keeps its shadow in the preview, because its shadow map draws the pattern. Without shadows the preview still lets the sky light a room only through its openings, and lights an open set's backdrop from what stands in front of it, as renders do: a room lit through its window is as bright in the preview as in a render, shadows aside.
 
+- **Moving objects in Draft:** an object that moves (keys, drives, a path, a rig) stays out of Draft's still bakes of bounce light and reflections, so it casts a live shadow and leaves no ghost of its first frame. What else Draft lights and reflects: [Turn it on](#turn-it-on-and-write-a-scene).
+- **Draft preview modes (`Standard` / `Flat` / `Clay`):** the editor's preview shades a Scene in Draft with full **Standard** lighting, **Flat** albedo or a **Clay** diffuse override, and traces its paused Final preview at a quality of its own. Both are kept in the project, so everyone who opens it previews it the same way: `data.worldPreview`, e.g. `"worldPreview": { "draft": "clay", "final": { "spp": 256, "bounces": 12 } }` (`draft`: `"flat"` or `"clay"`, left out for Standard; `final`: the trace keys of `rig.render`; a part at its default is left out, and so is the whole field). Preview only — `/render-still` and full exports always render the full Scene from `rig.render`, never from this field.
+- **Switching Draft ↔ Final:** set `rig.render.mode` (`"draft"` | `"final"`) on the Scene item for full renders, or pass `"mode": "draft" | "final"` non-destructively on `POST …/render-still` (add `"critique": true, "compare": true` to compare both modes side by side).
+
 ## Motion design: one clock per move
 
 Motion that reads as designed is not many keyed tracks that happen to overlap. It is the way a Blender motion designer rigs a move with
@@ -1396,15 +1543,15 @@ whole move is two clock keys and a few remap points per channel.
 
 - `scene.clocks.<name>`: `keys` like any track (`t` seconds, `v` a number, any `ease`), then `filter`, any ƒx of the editor run on the keyed
   value ([below](#the-editors-ƒx-on-scene-keys-fx)). `{ "glide": "soft" }` is the editor's Glide ƒx (Soft): the move lands softly and creeps
-  on past its last key, never overshooting and never coming back. Two keys eased `smoothGlide` through Glide Soft is the owner's move:
-  fast out, a long glide, a fast collapse, a soft landing.
+  on past its last key, never overshooting and never coming back. **A move that bursts out fast, glides long, collapses fast and
+  lands softly**: two keys eased `smoothGlide` through Glide Soft.
 - `drive` on an object, the camera or a `layers2d` card, beside `keys`: `{ "<field>": { "clock": "move1", "map": [[u0, v0, ease], [u1, v1, ease], …] } }`.
   The field is the clock's value through `map`: below the first `u` it holds `v0`, above the last the last `v`, and between two points it
   moves with the first point's `ease` (any name or `[x1, y1, x2, y2]` a key takes; `linear` follows u exactly; left out, `inOut`).
   `v` has the field's shape: a number, or `[x, y, z]` for `at`, `rot`, `target`. Without `map` the field is u itself.
 - Drivable fields are the keyable ones: an object's `at`, `rot`, `scale`, `shape:<name>`, its path's `along` and `bank`; the camera's `at`,
   `target`, `fov`, `lens`, `focus`, `fStop`, `orthoHeight`, `shift`, `tilt`, `iso`, `shutter`; a card's `at` and `rot`. Not `visible`.
-- A list of terms combines them, and so do keys and a drive on the same field: **`scale` multiplies, every other field adds**. A logo that
+- A list of terms combines them, and so do keys and a drive on the same field: **`scale` multiplies, every other field adds**. A thing that
   grows in on move 1 and shrinks out on move 2 is `"scale": [{ "clock": "move1", "map": [[0.8, 0, "appleOut"], [0.97, 1]] }, { "clock": "move2", "map": [[0, 1, "natural"], [0.24, 0]] }]`;
   a spin keyed for an entry plus a spin driven by the move is `keys.rot` and `drive.rot` together. A drive on a field with no keys
   replaces the field's own value (an `at` or `rot` as written is not added): give the field one key, its base, for the drive to add to
@@ -1412,7 +1559,9 @@ whole move is two clock keys and a few remap points per channel.
 - A scale of 0 hides a thing completely (it stands at a millionth of its size); use `visible` keys to switch a thing off between moves.
 - Times: with the clock above (keys 56 frames apart at 30 fps, Glide Soft) u reaches 0.05 three frames after its first key, 0.24 at
   11, 0.30 at 15, 0.45 at 37, 0.58 at 50, 0.80 at 57, 0.86 at 59, 0.97 at 77 and 0.99 at 94; the last key's own time (56) is u 0.77.
-  Keys 30 frames apart: 0.24 at 8, 0.30 at 11, 0.58 at 29, 0.86 at 35, 0.97 at 56. Put each event at the u where it should happen.
+  Keys 30 frames apart: 0.24 at 8, 0.30 at 11, 0.58 at 29, 0.86 at 35, 0.97 at 56. Closer keys shorten the burst and the glide (u 0
+  to 0.86: 59 frames → 35), not the soft landing (0.86 to 0.97: about 20 frames either way). Put each event at the u where it should
+  happen.
 
 ### Audio clocks (`audio`)
 
@@ -1441,7 +1590,7 @@ frame, the same in the preview, a still and a render (the envelope is measured f
   how fast it rises) and `release` (s [0.12], how fast it falls; 0.3–0.6 breathes). `smooth` (frames, 0–12 [0]) first averages the
   measure over that many frames each side, and `fps` (10–240 [60]) is the envelope's rate.
 - Read it as any clock: a `drive` with its `map` on an object, the camera or a card, an expression's variable, a `filter` ƒx on it, or a
-  sim op's number (sim.md (GreenLight Dash only)). A pumping speaker cone, 1 to 1.25 times its size on each kick:
+  sim op's number (sim.md (GreenLight Dash only)). A pulse on every kick (a speaker cone, a logo, a light), 1 to 1.25 times its size:
   `"drive": { "scale": { "clock": "kick", "map": [[0, 1, "linear"], [1, 1.25]] } }`.
 - A sound that cannot be read is named in the render's `scene.warnings` and its clocks read 0; the rest of the Scene builds. The
   standalone engine (`greenlight-motion-3d`) reads `clipId` and `"timeline"` from a project.json; a Rig or a bare scene names its file
@@ -1570,31 +1719,49 @@ leans toward `up` [[0, 1, 0]]; `bank` (degrees, keyable and drivable) rolls it a
   the layer's own transform (`panX`, `panY`, `panZ`, its turns and scale, its keys and Text Animators) is placed in that object's space,
   one metre of it being 1000 pixels as in [placing 3D Text](#placing-3d-text-in-the-world), and the object carries it: its keys, drives,
   path and parents, in Draft and Final and through a motion-blurred shutter. A flat layer that rides an object stands in the world, not on
-  the Scene camera. A title under a logo is `worldParent` on the title and nothing copied: the logo's spin, its shrink and its swirl carry
-  the word. An id the Scene does not have is named by the project check (`unknown_ref` at `worldParent`), and the layer stands where its
-  own transform puts it.
+  the Scene camera. An id the Scene does not have is named by the project check (`unknown_ref` at `worldParent`), and the layer stands
+  where its own transform puts it.
+- **A title that travels with its object and stays readable**: `worldParent` on the title, nothing copied. The object carries all of
+  its motion into the word, its turns too: a word that rides a spinning or tumbling object turns, leans and rolls with it. Ride the
+  part that only moves and scales (in [the worked example](#a-worked-example) the title rides `next`, while its child `nextSpin`
+  spins). For a word beside a hero that spins, give the word its own 3D Text layer, square to the camera at rest: `rotateY` =
+  asin(−f.x), `rotateX` = asin(f.y / cos rotateY) in degrees, `rotateZ` 0, where f is the camera's unit forward (a camera looking 4°
+  down: `"rotateX": -4, "rotateY": 0`); its arrive and leave animators may turn letters, the rest pose stays square. 3D Text stands
+  in the world's axes, not the camera's: squared this way its baseline slopes 0.1° on screen (4.2° at a −20° yaw).
 
 ### The pattern
 
 1. **One clock per move.** Two keys, `smoothGlide`, `filter: { "glide": "soft" }`. Everything in the move drives from it.
-2. **Each channel its own remap of the app's eases.** Logo out `natural` (u 0 to 0.24); objects grow `aeSmooth` (0 to 0.28), hold
-   (`linear`), shrink `[0.645, 0.045, 0.355, 1]` (Smooth, 0.59 to 0.86); spread out and back the same Smooth; the camera out with the burst
-   (Smooth, 0 to 0.33) and back through the glide (`aeOut`, 0.33 to 0.92); the next logo in `appleOut` (0.8 to 0.97). Turns that should
-   speed up and slow down with the move are `linear` in u (the globe's 270 degrees, a spin of five turns).
-3. **Short contrasting phases.** With that clock: the explosion is about 15 frames (u 0 to 0.3), the glide about 35 (0.3 to 0.58), the
-   collapse about 9 (0.58 to 0.86). A fast phase next to a slow one is what reads as design; even pacing reads as slow.
+2. **Each channel its own remap of the app's eases.** Every channel picks its own window of u and its own ease: a snap out or in over
+   a short window (`natural` out, `appleOut` in: 0.17 to 0.24 of u in [the worked example](#a-worked-example)), a grow `aeSmooth`, a
+   hold `linear`, a shrink, a spread or a return Smooth (`[0.645, 0.045, 0.355, 1]`), a long settle `aeOut`. A shorter window → that
+   channel snaps; a longer one → it glides with the move. Turns that should speed up and slow down with the move are `linear` in u:
+   they take the clock's own speed.
+3. **Short contrasting phases.** A Glide Soft clock has them already: with its keys 56 frames apart at 30 fps, u 0 to 0.3 passes in
+   about 15 frames, 0.3 to 0.58 in about 35, 0.58 to 0.86 in about 9. Put the fast events (a burst, a collapse) in the fast stretches
+   and the glide in the slow one. A fast phase next to a slow one is what reads as design; even pacing reads as slow.
 4. **Entries already moving at frame 0.** Key an entry from before 0 (`t` -0.333): the first frame is mid-move, not a start from rest.
-5. **Nothing at rest is dead still.** A resting logo turns slowly and constantly: a second clock keyed linear over the whole shot
-   (`{ "keys": [{ "t": 0, "v": 0, "ease": "linear" }, { "t": 12, "v": 1 }] }`) driving a few degrees a second, added to its other turns.
-6. **Things ride things.** A title rides its logo (`worldParent`), a card its object (`parent`), an object its group (`parent`: `at` in
+5. **Nothing at rest is dead still.** A resting hero turns slowly and constantly: a second clock keyed linear over the whole shot
+   (`{ "keys": [{ "t": 0, "v": 0, "ease": "linear" }, { "t": 12, "v": 1 }] }`) driving its turn, added to its other turns. 20 to 30°/s
+   (0.7 to 1° a frame at 30 fps) reads as alive; 5 to 10°/s reads as stopped on screen. Turn it the same way as the spins that land
+   and leave, so the landing slows into it and the leaving spin speeds up from it (at 24°/s a landing's speed fell 93 → 52 → 33 →
+   24°/s and held: no stop, no jump), and centre it on the hold, so the face is square to the camera mid-hold (24°/s over a 45-frame
+   hold sweeps ±18°). A float of ±3 mm on an 80-frame cycle, faded with the hero's scale, adds life.
+6. **Things ride things.** A title rides its hero (`worldParent`, on the part that does not spin:
+   [riding](#riding-a-scene-object-parent-and-worldparent)), a card its object (`parent`), an object its group (`parent`: `at` in
    the group's space, its own keys only its own motion, a `scale` key its size ratio), a sim its container (`transform.parent`,
    sim.md (GreenLight Dash only)): one move on the parent, nothing copied. A part placed once, or carried by a copy of the
    group's keys, slides against the rest when the group turns.
-7. **Motion blur on** (`"motionBlurEnabled": true`, a 180 degree shutter is Blender's 0.5 frame): drives, ƒx and paths blur like keys.
+7. **Motion blur, when the film has it** (`"motionBlurEnabled": true`, a 180 degree shutter is Blender's 0.5 frame; off by default:
+   [video-design.md](video-design.md#the-defaults-never-and-prefer)): drives, ƒx and paths blur like keys.
 
 ### A worked example
 
-A logo film's first move (a logo, a cloud of objects, the camera, the next logo): one clock, every channel a remap. `M` is the media folder; the cloud's other objects repeat `pencil` with their own rest place. Its camera rides the Scene's clock (a `drive`), which only `scene.camera` does.
+One clock carries a whole move: a hero leaves, a cloud of objects bursts out, glides and collapses, the next hero lands, and every
+channel is a remap of that clock. The numbers are one film's, rebuilt from its Blender build: read them for how the tools work
+together (two drive terms on one field, an expression over two remaps, a path entry keyed from before 0, a rest clock under a move),
+and set your own windows and amounts. `M` is the media folder; the cloud's other objects repeat `pencil` with their own rest place.
+Its camera rides the Scene's clock (a `drive`), which only `scene.camera` does.
 
 ```json
 {
@@ -1672,7 +1839,7 @@ the middle of a graph does not chain from the node above it: build the parts, th
 - `cone { radius [0.5], height [1], radial [32], bevel [0], bevelSegments [4] }`.
 - `torus { radius [0.5], tube [0.15], radial [16], tubular [48] }`: lies flat around Y. `radial` goes round the tube, `tubular` round the ring.
 - `capsule { radius [0.25], height [1], radial [24], rings [8] }`: `height` is the whole capsule, caps included.
-- `lathe { profile **required**, segments [32], angle [35], closed [false], round [0], roundSegments [6] }`: spins `[[radius, y], ...]` around Y. Either drawing direction works. A profile starting and ending at radius 0 is a closed solid; `closed` joins the last point to the first (a ring). `angle` is the sharp-corner limit: a bend sharper than it is a crease. `round` (metres) turns every corner of the profile into an arc, so a bottle whose shoulder is drawn as two straight runs shades as one smooth surface instead of a crease and a flat band: give bottles, jars and caps `round` 0.003 to 0.01 (for 10 to 30 cm), or draw the profile with enough points.
+- `lathe { profile **required**, segments [32], angle [35], closed [false], round [0], roundSegments [6] }`: spins `[[radius, y], ...]` around Y. Either drawing direction works. A profile starting and ending at radius 0 is a closed solid; `closed` joins the last point to the first (a ring). `angle` is the sharp-corner limit: a bend sharper than it is a crease. `round` (metres) turns every corner of the profile into an arc of that radius. **A turned surface that shades as one smooth curve** (a shoulder, lip or rim drawn as two straight runs: bottles, jars, caps, vases): `round` 0.003 to 0.01 on a profile 10 to 30 cm tall, or draw the profile with enough points; at 0 each such bend shades as a crease beside a flat band. More `round` → a wider arc, the bend turning over a longer stretch of the profile; past half the shorter run beside a corner it changes nothing more (the arc stops there, so two arcs on one run never cross).
 - `extrude { polygon | shape | svg **required**, depth [0.1], bevel [0], bevelSegments [3], curveSegments [12] }`: pushes a 2D outline along Z. `depth` is the whole thickness, centred on z = 0. The bevel cuts into the outline, so the silhouette stays exact; keep it under half the thinnest stroke and under half the depth.
   - `polygon`: `[[x, y], ...]`, with `holes: [[[x, y], ...], ...]`.
   - `shape`: `{ outer, holes }`, `{ rect: [w, h], radius }` or `{ circle: r }`.
@@ -1695,6 +1862,7 @@ Sheets lie flat on XZ facing +Y, unlike three's upright plane. Point sources mak
 - `solidify { thickness [0.01], offset [-1], angle [30] }`: adds thickness. -1 keeps the input as the outside and grows inward, 1 grows outward, 0 splits it. A sheet comes back a closed slab.
 - `smooth { angle [30], weight ['area-angle'] }`: recomputes normals, sharp above `angle`. This is Weighted Normal: big flat faces stay flat next to small bevels. `weight` is area-angle, area, angle or none. It changes shading only, never positions.
 - `hair { count [2000], length [0.1], lengthJitter [0.25], width [0.002], segments [8], droop [0.25], curl [0.1], curlScale [0.5], clumps [0], clumpAmount [0.7], lean [0.3], seed [0], root ['#3a2a1e'], tip ['#8a6a4a'] }`: strands grown from the input mesh as real geometry, seen by raster and the tracer alike. `root` and `tip` colour each strand. `clumps` is how many guides they gather around, which is what makes hair read as hair. Stay under about 50,000 strands for a responsive Draft.
+  - **Hair or fur that reads as locks, not a field of spikes** (on any mesh): `clumps` above 0 with `clumpAmount` [0.7]; at `clumps` 0 every strand stands on its own. More `clumps` → more, smaller locks; more `clumpAmount` → strands drawn tighter to their guide, the more so toward the tips (0: no gathering). More `droop` → strands bend down and hang; more `curl` → wavier strands, `curlScale` how often they wave along their length; more `lean` → strands leave the skin at more scattered angles (at 0 each stands square to it, and one standing straight up cannot droop); `lengthJitter` is how much shorter a strand may be than `length`.
 - `displace { amount [0.05], scale [1], seed [0], octaves [3], angle [60] }`: seeded 3D noise along the normals, up to `amount` either way. `scale` is noise frequency per metre. Subdivide first; it only moves the vertices that exist.
 - `twist { axis ['y'], amount [90] }`: rotates slices around `axis`, -amount/2 at one end of the mesh to +amount/2 at the other.
 - `bend { axis ['y'], amount [90], toward [next axis] }`: curls a mesh that runs along `axis` into an arc of `amount` degrees, keeping its length, turning towards `toward`. The middle stays put.
@@ -1753,11 +1921,11 @@ Meshes, points and instances are different kinds of output. A modifier needs a m
 - `relax { iterations [5], strength [0.5], keepVolume [true], boundary [false] }`: smooths the surface itself, Blender's Smooth modifier (`smooth` only changes shading). With `keepVolume` it softens without shrinking. Open edges stay put unless `boundary`.
 - `subdivide { levels [1], sharp [0], box | sphere | mask }`: Blender's Subdivision Surface (Catmull-Clark). Triangulated quads are paired back first, so a box comes out round and even. `sharp` keeps edges sharper than that many degrees as hard creases (a box with `sharp: 30` keeps its outline and rounds nothing; use it with more `segments` for a soft box with crisp edges); picked points crease too. Each level is 4 times the triangles: stay at 2 or 3.
 - `bevel { width [0.02], segments [3], angle [30], profile [0.5], clamp [true], box | sphere | mask }`: Blender's Bevel with the Angle limit, on any edges sharper than `angle`, which is what makes a product catch light on its edges. `width` is how far it cuts into each face (the radius on a right angle). `segments: 1` is a chamfer; `profile` 0.5 is round, 0.25 a straight cut, towards 1 sharper, towards 0 a cove. A pick limits it to edges with both ends picked. Corners where three bevels meet are rounded properly. The mesh must be manifold where it bevels. Textured? `uvBox` after it.
-- `inflate { pressure [1.6], shrink [0], steps [90], stretch [0.0005], bend [0.02], pin, smooth [0] }`: blows a closed mesh up like a pillow, a cloth with air in it settled to rest: puffy keys, throw pillows, balloon letters. `pressure` is the volume it ends at, as a multiple of the start; flat sides bulge and edges pinch. `shrink` (up to 0.3) shrinks the cloth before the air goes in, so it ends taut. Needs even triangles: a `box` with `segments` 16 or more, or `remesh` first.
-  - **It makes a flat slab much taller, whatever the numbers.** Measured on a 0.6 × 0.16 × 0.6 m seat cushion: `bevel` → `remesh` → `inflate` came out 0.33 to 0.43 m tall (2.1 to 2.7 times) for every `pressure` from 1.05 to 1.6 and `shrink` from 0.05 to 0.14, with the footprint 3 to 12 % smaller; `segments` 16 and `shrink` 0 came out 0.28 m (1.7 times). A thinner start does not help: 0.065 and 0.1 m slabs came out 0.25 and 0.40 m tall, their footprint drawn in to 0.46 m. The air goes to the middle: the result is a lens, round on top and pinched at the edges. To keep that look but lower, follow it with `{ "op": "transform", "scale": [1, 0.45, 1] }`.
-  - **So not for upholstery.** Sofa seat and back cushions, mattresses and padded panels keep their size as a bevelled box: `{ "op": "box", "size": [0.6, 0.16, 0.6], "bevel": 0.03, "bevelSegments": 6 }`, or for a soft crown `{ "op": "box", "size": [0.6, 0.16, 0.6], "segments": 4, "bevel": 0.04 }` then `{ "op": "subdivide", "levels": 1 }`. A `weave` or `noise` pattern and `sheen` 0.3 make them read as fabric.
-  - **Puffy things:** smooth, taut pillows (throw pillows, lentil-shaped keys, a long space bar) are `bevel`, then `remesh`, then `inflate` with `shrink` 0.1 to 0.15; check the size it ends at with `inspect` and scale it after. Crinkled, mylar-like pillows with pinched corners are a `box` with `segments` 16 and `shrink` 0: the slack folds at the corners.
-  - Without `shrink`, slack cloth has to buckle somewhere: on a long, thin shape the middle sinks below its edges (a trough), and a remeshed shape crinkles all over.
+- `inflate { pressure [1.6], shrink [0], steps [90], stretch [0.0005], bend [0.02], pin, smooth [0] }`: blows a closed mesh up like a pillow, a cloth with air in it settled to rest: puffy keys, pillows, balloon letters. `pressure` is the volume it ends at, as a multiple of the start; flat sides bulge and edges pinch. `shrink` (up to 0.3) shrinks the cloth before the air goes in. `stretch` and `bend` are how easily the cloth gives (0 is rigid): only their ratio changes the shape, since the air always wins. `smooth` runs that many passes over the result, ironing out the facets a coarse mesh leaves in its wrinkles. Needs even triangles: a `box` with `segments` 16 or more, or `remesh` first.
+  - **A smooth, taut puff** (any closed shape: a pillow, a lentil-shaped key, a long bar, a balloon letter): `bevel`, then `remesh`, then `inflate` with `shrink` 0.1 to 0.15; check the size it ends at with `inspect` and scale it after. More `shrink` → less cloth holds the same air: taller and rounder, a bun more than a cushion, its corners drawn in. Less → slack cloth that has to buckle somewhere: at 0 a long, thin shape sinks in the middle below its edges (a trough), and a remeshed shape crinkles all over.
+  - **A crinkled, mylar-like puff with pinched corners:** a `box` with `segments` 16 and `shrink` 0: the slack folds at the corners.
+  - **Height: it makes a flat slab much taller, whatever the numbers.** Measured on a 0.6 × 0.16 × 0.6 m slab: `bevel` → `remesh` → `inflate` came out 0.33 to 0.43 m tall (2.1 to 2.7 times) for every `pressure` from 1.05 to 1.6 and `shrink` from 0.05 to 0.14, with the footprint 3 to 12 % smaller; `segments` 16 and `shrink` 0 came out 0.28 m (1.7 times). A thinner start does not help: 0.065 and 0.1 m slabs came out 0.25 and 0.40 m tall, their footprint drawn in to 0.46 m. The air goes to the middle: the result is a lens, round on top and pinched at the edges. A lower `pressure` (down to 1.05) does not lower it; to keep that look but lower, follow it with `{ "op": "transform", "scale": [1, 0.45, 1] }`.
+  - **A padded shape that keeps its size** (upholstery: seat and back cushions, mattresses, padded panels): not `inflate` but a bevelled box, `{ "op": "box", "size": [0.6, 0.16, 0.6], "bevel": 0.03, "bevelSegments": 6 }`, or for a soft crown `{ "op": "box", "size": [0.6, 0.16, 0.6], "segments": 4, "bevel": 0.04 }` then `{ "op": "subdivide", "levels": 1 }`. A `weave` or `noise` pattern and `sheen` 0.3 make it read as fabric.
   Each shell gets its own air. `pin` (`box`, `sphere` or `mask`) holds points still. Normals come out smooth.
 - `drape { steps [150], thickness [0.004], friction [0.6], floor, pin, gravity, stretch [0], bend [0.002], resolution [64] }` with `in: [cloth, collider, ...]`: the first input falls onto the rest and settles: a tablecloth, a throw over a chair, a sheet over a statue. The cloth needs vertices (`grid` with 48 to 96 segments). `floor` is a height it cannot pass. Inputs from `@object` arrive in that object's own space, so give the cloth the same placement or line them up with `transform`. The cloth does not collide with itself, and colliders thinner than two grid cells need a higher `resolution`.
 - `project { direction [[0, -1, 0]], offset [0], from [0] }` with `in: [what, onto]`: lays a mesh on another, like shrinkwrap. Each point drops to the first surface along `direction`, and points that miss go, unless `keep: true`. `offset` keeps it clear of the surface and `from` starts the ray further back.
@@ -1766,7 +1934,7 @@ Meshes, points and instances are different kinds of output. A modifier needs a m
 - `deletePoints { box | sphere | mask }`: takes points away, and every triangle using one. `box` is `{ min, max }`, `sphere` is `[x, y, z, radius]`, and `mask` is an expression over `P`, `N`, `uv` and `noise` that is above 0.5 for the points to go.
 - `parts { by ['loose'], keep, drop, box, boxMode ['center'], center [false], ground [false], weldTolerance [1e-5] }`: cuts a mesh into its parts and keeps some of them. `by` is `'loose'` (pieces joined by shared points), `'material'` (material slots, named by their regions), `'object'` (the objects an import was made of: an import's own `parts`, below) or `'both'` (loose pieces within each material, or within each object of an import). `keep` and `drop` take a part's index, its name, its material's or object's name, a substring of one, a glob (`'petal*'`) or a list of these; `box` (`{ min, max }`, metres) keeps the parts whose middle is in it (`boxMode: 'center'`), that lie wholly inside it (`'inside'`) or that touch it (`'overlap'`). They run keep, then box, then drop. `center` moves the kept parts so their middle in x and z is on the origin (their height stays); `ground` puts their lowest point at y = 0. Points within `weldTolerance` metres join; `0` joins only triangles that share a point of the mesh, so parts that merely touch come apart. Slots, vertex groups, colours, shape keys and the uv seams and pins marked before it come along, moved with the parts.
   - Inspect lists what it found on the object (`parts`, while `parts` is the graph's last node): `count`, `kept`, `totalTriangles`, `keptTriangles`, `moved` (what `center` and `ground` moved it by) and the kept parts then the largest, at most 50 (`more` counts the rest), each with `index`, `name`, `materials` (all it uses, most triangles first), `object`, `triangles`, `bbox`, `size`, `center` and `kept`. A pick that keeps nothing fails, naming the 50 largest parts.
-  - **An import, with no Blender step:** a `model` (.glb/.gltf) or a converted .blend object (`mesh`) takes the same fields as its own `parts`, cut once as it loads (an import without `parts` loads and is shared as before). A model's parts by `'object'` are its glTF nodes and by `'material'` its materials, by their names; its loose pieces stay within one node. A converted .blend is already one object per Blender object and material, so cut it `by: 'loose'`, its parts named after the object. Parts are found where the import stands before its `at`, `rot` and `scale` (a .blend object at its `matrix`, a model's nodes as the file places them), so a `box` reads in the metres inspect shows. `center` and `ground` put the kept part on the object's origin: a model's `at`; a .blend object's own origin (its `matrix`'s translation), which `at` moves it from as for any import. Copies of one .blend mesh (`placements`) share one cut, made in the mesh's own space, each copy's part centred on its own origin. A model keeps its materials, textures, skin and clips; a dropped mesh's node stays, empty. Not for an import that changes as it plays (`bent`, `remade`, `grains`, `flock`), nor `center` / `ground` on one with baked motion. A graph cannot cut an import (`@id` of a `model` or `mesh` object holds no mesh).
+  - **An import, with no Blender step:** a `model` (.glb/.gltf) or a converted .blend object (`mesh`) takes the same fields as its own `parts`, cut once as it loads (an import without `parts` loads whole and is shared as any import is). A model's parts by `'object'` are its glTF nodes and by `'material'` its materials, by their names; its loose pieces stay within one node. A converted .blend is already one object per Blender object and material, so cut it `by: 'loose'`, its parts named after the object. Parts are found where the import stands before its `at`, `rot` and `scale` (a .blend object at its `matrix`, a model's nodes as the file places them), so a `box` reads in the metres inspect shows. `center` and `ground` put the kept part on the object's origin: a model's `at`; a .blend object's own origin (its `matrix`'s translation), which `at` moves it from as for any import. Copies of one .blend mesh (`placements`) share one cut, made in the mesh's own space, each copy's part centred on its own origin. A model keeps its materials, textures, skin and clips; a dropped mesh's node stays, empty. Not for an import that changes as it plays (`bent`, `remade`, `grains`, `flock`), nor `center` / `ground` on one with baked motion. A graph cannot cut an import (`@id` of a `model` or `mesh` object holds no mesh).
     ```json
     { "id": "rose", "name": "Bouquet", "material": "petal", "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0.4,0.9,0, 1], "mesh": { "url": "/media/…/geometry.bin", "position": [0, 56532], "index": [56532, 98304], "indexType": "uint32" },
       "parts": { "keep": 2, "center": true, "ground": true } }
@@ -1829,7 +1997,7 @@ with `"materials": ["paint", "paint", "paper"]` on the object (body, panel, labe
 **Vertex groups.** A group is a named weight per point, 0 to 1, kept on the mesh as `group:<name>`. Ops that only move points carry
 groups on. The weight ops below write them. Every deformation takes `weights: "group:<name>"` (or a number) to scale its effect point by
 point: 0 stays put, 1 is the full op. This works on `bend`, `twist`, `taper`, `displace`, `wrangle`, `relax`, `transform`, `lattice` and
-`sculpt`. Without `weights` they behave as before. A name the mesh does not carry is an error that lists the groups it does carry.
+`sculpt`. Without `weights` they apply in full everywhere. A name the mesh does not carry is an error that lists the groups it does carry.
 Ops that rebuild the points (`subdivide`, `remesh`, `smooth`, `boolean`...) may drop groups, so make weights after them.
 
 - Each weight op writes `group` ['weight'] and combines with a group of that name already there by `mode`: replace (default), add,
@@ -1927,14 +2095,17 @@ comes in after an upstream edit: a bigger sphere above them gets the same stroke
   smoothly into a domed receptacle `receptacle` wide over its last `receptacleLength`: the bulge a flower's petals grow from, as wide as
   the default flower head's ring of petals. `receptacle: 0` leaves it out. `bend` curls it that many degrees more toward `toward`,
   keeping its top where the path ends, so a stem from the default path stands right under a head at the origin. `ribs` long ridges run
-  up it, `ribDepth` of its radius high, fading out into the receptacle (a tulip's stem 6 to 8 at 0.03 to 0.05: it is not a turned rod).
+  up it (32 at most), `ribDepth` of its radius high, fading out into the receptacle. **A stem that reads grown, not turned** (a tulip's,
+  any ribbed stalk): 6 to 8 `ribs` at `ribDepth` 0.03 to 0.05; with `ribs` 0 it is a smooth turned rod. More `ribDepth` → taller
+  ridges; more `ribs` → narrower ridges closer together.
   It writes `group:along`. `tube` with `taper` and `bend` also makes a stem, without the receptacle.
 
 - `drops { count [40], radius [[0.0006, 0.003]], contact [110], flatten [0.3], lean [0.5], up [0.15], side ['up'], gap [0.1], sink [0.1], wobble [0.3], mask, segments [20], seed [0] }`: water drops resting on the input surface (dew on a petal or a leaf, rain beading on a car, condensation on a bottle), as their own mesh in the input's space.
   Make them an object of their own with a water material, in the same place as the surface (`in: "@petals"`
   brings that object's mesh in its own space, so give the drops object the same `at`, `rot` and `scale`).
-  - Each drop is a spherical cap meeting the surface at `contact` degrees (a waxy petal or a water-repellent leaf 100 to 150,
-    glass 20 to 60; past 90 it bulges out over its own footprint), give or take 8. `radius` is the footprint's radius in metres: a pair
+  - Each drop is a spherical cap meeting the surface at `contact` degrees, give or take 8. **Round beads that stand up** (a waxy or
+    water-repellent surface: a waxy petal, a water-repellent leaf): `contact` 100 to 150. **Flat lenses that spread** (a surface water wets: clean
+    glass): 20 to 60. More `contact` → a taller cap over the same footprint; past 90 it bulges out over its own footprint. `radius` is the footprint's radius in metres: a pair
     gives a range, small drops far more common than big ones, as dew forms; no two overlap (`gap` is the space between them as a share of
     their radii), and none hangs over the surface's open edge (a petal's rim, a blade's side).
   - Gravity: drops near water's capillary length (2.7 mm) and bigger slump flatter by `flatten` (0 none, 0.9 a puddle), and on a slope
@@ -1954,7 +2125,8 @@ comes in after an upstream edit: a bigger sphere above them gets the same stroke
 **Thin, glowing edges.** A material's translucency can follow a group:
 `{ "translucency": 0.9, "translucencyInner": 0.5, "translucencyAttr": "group:thick", "doubleSided": true }`. Each point gets `translucency`
 where the group is 0 (the petal's thin rim and tip) and `translucencyInner` where it is 1 (its thick base), so the edges let more light
-through when lit from behind, in Draft and Final. The share rides in the mesh's colour alpha, which the material reads as vertex colours.
+through when lit from behind, in Draft and Final. The wider the gap between the two, the brighter the rim glows against the base; equal
+values glow evenly. The share rides in the mesh's colour alpha, which the material reads as vertex colours.
 
 **Veins.** The procedural pattern `veins` draws a petal's or a leaf's veins over the sheet's own uv (u across, v base to tip: one uv tile
 is one whole petal or leaf, so keep its `scale` at 1):
@@ -1968,13 +2140,18 @@ is one whole petal or leaf, so keep its `scale` at 1):
   `colors` is green). `contrast` [0.55] how strongly the veins take it, `bleed` [0.45] how far it spreads into the sheet beside them (the
   pigment that gathers along veins). The veins are a faint groove and a little smoother than the sheet (`roughness` [[0.32, 0.45]]).
 - `wear` [0] (0 to 1): a real petal's or leaf's wear: a ragged browned rim (wider toward the tip), soft water-soaked bruises and faint
-  creases where it was folded in the bud, in colour, roughness and relief. 0.2 to 0.4 for a fresh cut flower: a sheet with none reads
-  as printed.
+  creases where it was folded in the bud, in colour, roughness and relief. At 0 the sheet reads as printed; 0.2 to 0.4 reads fresh (a
+  cut flower); more → more of the browned rim and of the bruises.
 - It bakes once, 1024 a side by default (`size` 2048 for a petal that fills the frame; about 0.2 s at 1024). The petal op's tone
   (`baseColor` to `tipColor`) multiplies it, and with `translucencyColor` left out the light through a backlit petal takes the veins'
   colours: the veins show dark and rich against the glow, the way a backlit petal photographs.
 
-A tulip, lit from behind:
+**A thin sheet that glows from behind, its veins dark against the glow** (petals, leaves, any sheet a `petal` or `leaf` op makes): a
+light on the far side of the sheet from the viewer (a `sun` behind it, as `back` below); `translucency` following `group:thick` (0.9 at
+the rim, 0.5 at the base, as above); the `veins` pattern for the colours; `doubleSided`. Leave `translucencyColor` out: a colour of its
+own replaces the veins' colours in the light that comes through, and the veins stop showing dark in the glow. More `translucency` → more
+of the light comes through, a brighter glow; less → a dimmer one. The glow comes only from light behind the sheet: a light on the
+viewer's side lights its front and nothing comes through. Wired on a flower head, its stem and dew:
 
 ```json
 "materials": {
@@ -1987,16 +2164,15 @@ A tulip, lit from behind:
 "lights": [{ "id": "back", "type": "sun", "dir": [-0.35, 0.42, -1], "color": "#ffd9a8", "intensity": 5, "size": 3 }],
 "objects": [
   { "id": "tulip", "material": "petal", "materials": ["petal", "centre"],
-    "graph": [{ "op": "flowerHead" }, { "op": "sculpt", "strokes": [{ "brush": "crease", "path": [[0.03, 0.27, 0.6], [0.045, 0.36, 0.6]], "project": [0, 0, -1], "radius": 0.035, "strength": 0.35 }] }],
+    "graph": [{ "op": "flowerHead" }],
     "keys": { "shape:open": [{ "t": 0, "v": 0.05 }, { "t": 3, "v": 0.6 }] } },
   { "id": "stem", "material": "stem", "graph": [{ "op": "stem" }] },
   { "id": "dew", "material": "water", "graph": [{ "op": "drops", "in": "@stem", "side": "out", "up": -0.9, "count": 8, "radius": [0.002, 0.005] }] }
 ]
 ```
 
-Drops on a flower that opens on a key sit where its shown pose (`open`) puts the petals; they do not follow the opening, so give dew to a
-flower that holds still (or move the camera instead). The whole macro shot of this kind, a backlit tulip with dew in a meadow at sunrise,
-is tests/flower/hero.mjs in the app's repository.
+Drops sit where the surface's shown pose puts it: on a surface that changes shape on a key (a flower head's `open`) they do not follow
+the change, so give drops to a surface that holds still (or move the camera instead).
 
 ### Rooms and furniture
 
@@ -2005,38 +2181,28 @@ Sources that build a room from its floor plan and furniture from parts, with the
 - `room { plan **required**, height [2.6], thickness [0.12], openings [], skirting [0.08], cornice [0], window {}, door {}, part }`: walls with thickness round `plan` (the inner corners `[[x, z], ...]`, either way round; wall `i` runs from corner `i` to `i + 1`), the floor and ceiling inside it, skirting along the walls (broken at doors), an optional cornice, and every opening's own parts. An opening is `{ wall, at, width, height, sill, kind }`: `at` is metres from the wall's first corner to the opening's middle, `sill` its bottom above the floor, `kind` `"window"` (defaults 1.2 x 1.4 at 0.9) or `"door"` (0.85 x 2.05 at 0). The wall is cut round it, so its reveals (the wall's thickness inside the opening) are real faces. `window` sets every window's `frame` [0.055], `depth` [0.07], `mullions` [[1, 1]] (panes across, up), `glass` [0.006], `sill` [0.025], `sillDepth` [0.18]; `door` sets `casing` [0.07], `leaf` [0.04] and `open` [0] (degrees). An opening's own `window` or `door` overrides them. Slots and `part`: `walls`, `floor`, `ceiling`, `skirting`, `cornice`, `frames` (window frames and door casings), `glass`, `sills`, `doors`, `portals`. Make one object per part you want (each its own material and its own texture bake); they all take the same plan.
 - `portals`: each window opening's rectangle on the room side. Final already takes a room's windows as portals while the camera is inside it, so this part is only needed to mark them by hand (an object made of it with `"portal": true`; any portal object in the scene turns the automatic ones off).
 - `window { width [1.2], height [1.4], thickness [0.12], frame, depth, mullions, glass, sill, sillDepth, part }` and `door { width [0.85], height [2.05], thickness, casing, leaf, open, part }`: one alone, its bottom middle at the origin, the wall's inner face at z = 0 and the room toward -z. Window slots: `frames`, `glass`, `sills`, `portal`; door slots: `casing`, `leaf`.
-- `curtain { width [1.4], height [2.4], pleats [7], fullness [1.8], wind [0], steps [120], rail [true], natural [0], seed, part }`: a curtain gathered into pleats on a rail at y = `height`, let fall and settled by the cloth solver with its top held (about half a second); `wind` blows it sideways (+x) while it settles; `steps: 0` hangs it unsettled, in even folds with a straight hem (a sheer cafe curtain on the lower panes). `natural` (0 to 1; 0.7 to 0.9 for a lived-in room) hangs it as cloth really hangs: the heading gathered into tight even pleats at the rail, the folds below of their own widths and depths, opening out and wandering toward a heavier turned-up hem, the leading edge swung back a little. Slots: `cloth`, `rail`. Give the cloth `doubleSided: true` (and a little `translucency` for linen against a window).
+- `curtain { width [1.4], height [2.4], pleats [7], fullness [1.8], wind [0], steps [120], rail [true], natural [0], seed, part }`: a curtain gathered into pleats on a rail at y = `height`, let fall and settled by the cloth solver with its top held (about half a second); `wind` blows it sideways (+x) while it settles; `steps: 0` hangs it unsettled, in even folds with a straight hem (a sheer cafe curtain on the lower panes). `natural` (0 to 1; 0.7 to 0.9 for a lived-in room) hangs it as cloth really hangs: the heading gathered into tight even pleats at the rail, the folds below of their own widths and depths, opening out and wandering toward a heavier turned-up hem, the leading edge swung back a little. Slots: `cloth`, `rail`. Give the cloth `doubleSided: true`, and for linen against a window `translucency` (0.45 in a daylit room: more → the window's light comes through brighter, less → the curtain stands darker against it).
 - `sofa { width [2.0], depth [0.9], height [0.8], seat [0.43], arms [0.16], back [0.2], cushions [3], legs [0.1], softness [0.045], lived [0], part }` and `armchair { ... }` (the same, 0.88 wide, one cushion): plinth, arms with a welt round their front panels, boxed seat cushions with a dent where people sit and stuffed back cushions leaning back (all piped), short legs. `lived` (0 to 1) is a sofa people sit on: softer seat cushions sagging deeper, each its own way, crowned and creased where people sit, piped, the back cushions slumped, and the arms' tops and fronts and the seats' front edges a shade lighter where they are rubbed (0.6 to 0.9 for a lived-in room). The rubbed parts are vertex colours, which show on an object whose upholstery is its only material: make the upholstery its own object (`part: "upholstery"`) and the legs another (`part: "legs"`). Slots: `upholstery`, `legs`.
 - `cushion { width [0.45], height [0.45], thickness [0.15], sag [0], piping [0], slump [0], creases [0], seed, part }`: a stuffed cushion: plump in the middle, thinning to a seam all round, its edges drawn in between pointed corners, faint creases from the corners, each `seed` a little uneven. `sag` (metres) presses a dent into its +z face where someone sat; `piping` (a radius, 0.003 to 0.006) runs a corded welt along the seam; `slump` (0 to 1) gives it weight, as a scatter cushion leaning on a sofa's back: its top flops forward with a soft crease across its front, its foot spreads and flattens (0.4 to 0.8 reads as a real cushion); `creases` (0 to 1) wrinkles its +z face where it was sat on: a few shallow valleys fanning round the dent and pulled toward its -y edge. It lies in x/y facing ±z, its middle at the origin: stand it on a sofa with the object's `at` and lean it back with `rot` [-15, 0, 0]; lay a seat cushion flat with `rot` [-90, 0, 0]. The sofa's own seat and back cushions are these (seats with a dent, all piped). Slot: `cushion`.
 - `throw { width [0.8], length [1.6], thickness [0.008], over [0.16], height [0.62], inside [0.2], folds [5], drop [0.12], fringe [0], seed, part }`: a heavy throw (a wool blanket) dropped over a sofa's arm: across the arm's top (`over` wide, its top `height` above the floor), `inside` metres down the inner face toward the seat and the rest down the outer face, in soft heavy folds that grow from nothing where it rests on the arm to their full depth at the hem, the hem `drop` metres lower at one side than the other; every `seed` folds it its own way, with a real `thickness` all round. The arm runs along z (`width` no more than the arm is deep), its top's middle at x = 0, y = `height`, the seat toward -x: put the object's `at` at the arm's middle on the floor ([sofa x + width / 2 - arms / 2, 0, sofa z] for a sofa's right arm; `rot` [0, 180, 0] for the left one), `height` = the sofa's `height` × 0.78, `over` = its `arms`. Give it a knitted `fabric` and `doubleSided`. `fringe` (metres, 0.03 to 0.08) hangs tassels from both hems, each its own length and a little askew. Slot: `throw`.
 - `coffeeTable { width [1.1], depth [0.6], height [0.42], top [0.03], leg [0.04], round [false], shelf [0], part }` and `diningTable` (1.8 x 0.9 x 0.75): a top on four tapered legs; `round: true` makes it a disc `width` across; `shelf` a lower shelf at that height. Slots: `top`, `legs`.
 - `chair { width [0.45], depth [0.5], seat [0.46], height [0.84], leg [0.032], part }`: a wooden chair, its back at -z. Slots: `seat`, `frame`.
 - `shelf { width [0.8], depth [0.3], height [1.8], shelves [5], board [0.022], back [true], books [0.75], palette ['bold'], spines ['simple'], seed, part }`: an open bookcase; `books` (0 to 1) fills its shelves with books of their own size and colour (`palette: "muted"`: a real shelf's spines, mostly white, cream and black paperbacks and faded cloth, a few colours; `"library"`: a lived-in shelf's mix, a third white and cream paperbacks, the rest dark cloth and jackets (navy, black, oxblood, bottle green, slate) with a few ochres and greys; `"bold"` saturated cloth colours): two cover boards proud of a cream page block (seen from above), a spine with a title band or label on many, a few lying flat in stacks, one leaning on the end of a row. `spines: "real"` builds the books as a shelf holds them, for a room that has to pass as a photograph: real sizes (paperbacks, trade books, hardcovers and a few tall art books, runs of a series alike), spines toward the room a little in and out, a hardcover's rounded back with a coloured headband at head and tail and its boards proud of the pages, a paperback's flat back, the cloth worn lighter at the head, tail and hinges, and the lettering as type sets it: the title running down the spine in words of letters of their own widths, the author's name smaller below, a publisher's mark at the foot (a wide spine: the title across it), light on dark books, dark on light ones, gilt on some cloth; bigger books stacked flat at a row's end. The books carry vertex colours, which show on an object with one material: make the books their own object (`part: "books"`, a white `base` or a graph) and the boards another (`part: "boards"`). An object with `materials` wears no vertex colours, so its books would all be one colour. Slots: `boards`, `books`.
-- `lamp { kind ['floor'], height [1.55], shade [[0.17, 0.22, 0.26]], base [0.14], stem [0.012], part }`: a floor lamp, or `kind: "table"` (0.55 high, a turned base). The shade is an open, thin cone (top radius, bottom radius, height): give it `translucency` 0.5 to 0.8 and `doubleSided`, and put a `point` light at its middle (y = height - shade height / 2). Slots: `body`, `shade`, `bulb`.
+- `lamp { kind ['floor'], height [1.55], shade [[0.17, 0.22, 0.26]], base [0.14], stem [0.012], part }`: a floor lamp, or `kind: "table"` (0.55 high, a turned base). The shade is an open, thin cone (top radius, bottom radius, height). A shade that glows and lights the room through itself: `translucency` 0.5 to 0.8 and `doubleSided` on the shade, a `point` light at its middle (y = height - shade height / 2); more `translucency` → a brighter shade and more of the bulb's light through it, less → a dimmer one. Slots: `body`, `shade`, `bulb`.
 - `rug { width [2.0], depth [1.4], thickness [0.012], round [0.02], border [0], ripple [0], curl [0], pile [0], fringe [0], seed, part }`: a rug; `border` (metres) binds its edge with a band a little proud of the pile (slot `border`), `ripple` (metres, 0.003 to 0.008) lifts it in a few soft waves and `curl` (0.01 to 0.04) lifts its +x +z corner, as a rug that is walked on lies. `pile` (metres, 0.008 to 0.02 for a hand-knotted wool rug) stands a deep pile on it: its top lumpy where the tufts lean together, rolled down over a ragged edge that wanders a few millimetres. `fringe` (metres, 0.04 to 0.1) knots the warp's ends into tassels at its two short ends, lying on the floor each a little askew (slot `fringe`: give it a plain off-white wool, e.g. `fabric: { "weave": "knit", "threads": 900 }`). Slots: `rug` (the `woolRug` preset; `pattern: "lattice"` is the hand-knotted diamond lattice, and its `hand` (0 to 1, 0.6 to 0.8 for a real one) makes the lines wander further, swell, thin and fade here and there, and the ground drift in soft bands of dye, an abrash), `border`, `fringe`.
-- `plant { pot [0.13], potHeight [0.26], height [0.55], leaves [11], stems, leafLength [0.24], leafWidth [0.09], droop [0.5], leaf {}, kind ['leafy'], seed, part }`: a pot with soil and a leafy plant: `stems` (about one per five leaves when left out) rise from the soil leaning out, with `leaves` on short stalks along their upper part, turning round each stem, larger and drooping more (`droop` 0 to 1) lower down, upright at the tip. `leaf` takes the `leaf` op's params (`outline: "oval"`, `ruffle`, `cup`...). The leaves carry colours (vertex colours): each leaf a shade of `leafColor` [[0.1, 0.22, 0.06], linear], young ones at the tips lighter, a paler midrib, a dry brown tip on `browning` [0.2] of the old ones. They show on an object of the leaves alone with a white material (`part: "leaves"`, `"base": "#ffffff"`, a green `translucencyColor`); the rest as a second object with `part: ["pot", "soil", "stems"]` (a list keeps those parts and their slots, so `materials` still lists all four). A floor plant is 30 to 50 leaves on 3 stems at 1.2 to 1.5 m; a sill plant 15 small ones on 5. `kind: "fig"` is a fiddle-leaf fig: leathery leaves wider toward their tip with a waist below, a sunken midrib and pale lateral veins (colours), a wavy edge, on stout petioles that arch up from the branch and bend down into the blade, and woody branches as thick as a thumb at the soil (give `stems` a bark brown); leave `leaf` out for its own leaves (what `leaf` sets wins; they are single sheets: a leaf with `thickness` takes a window's light through two faces and comes out much darker in Final). Use the same `kind` on both of the plant's objects. Slots: `pot`, `soil`, `leaves`, `stems`. Leaves want `translucency` 0.3 and `doubleSided`.
+- `plant { pot [0.13], potHeight [0.26], height [0.55], leaves [11], stems, leafLength [0.24], leafWidth [0.09], droop [0.5], leaf {}, kind ['leafy'], seed, part }`: a pot with soil and a leafy plant: `stems` (about one per five leaves when left out) rise from the soil leaning out, with `leaves` on short stalks along their upper part, turning round each stem, larger and drooping more (`droop` 0 to 1) lower down, upright at the tip. `leaf` takes the `leaf` op's params (`outline: "oval"`, `ruffle`, `cup`...). The leaves carry colours (vertex colours): each leaf a shade of `leafColor` [[0.1, 0.22, 0.06], linear], young ones at the tips lighter, a paler midrib, a dry brown tip on `browning` [0.2] of the old ones. They show on an object of the leaves alone with a white material (`part: "leaves"`, `"base": "#ffffff"`, a green `translucencyColor`); the rest as a second object with `part: ["pot", "soil", "stems"]` (a list keeps those parts and their slots, so `materials` still lists all four). A floor plant is 30 to 50 leaves on 3 stems at 1.2 to 1.5 m; a sill plant 15 small ones on 5. `kind: "fig"` is a fiddle-leaf fig: leathery leaves wider toward their tip with a waist below, a sunken midrib and pale lateral veins (colours), a wavy edge, on stout petioles that arch up from the branch and bend down into the blade, and woody branches as thick as a thumb at the soil (give `stems` a bark brown); leave `leaf` out for its own leaves (what `leaf` sets wins; they are single sheets: a leaf with `thickness` takes a window's light through two faces and comes out much darker in Final). Use the same `kind` on both of the plant's objects. Slots: `pot`, `soil`, `leaves`, `stems`. Leaves want `doubleSided` and `translucency` about 0.3: more → the light behind them (a window) comes through brighter, less → they stand darker against it.
 - `pictureFrame { width [0.5], height [0.7], frame [0.035], depth [0.025], mat [0.05], upright [false], part }`: a frame with a mat and a picture, hanging from its back at z = 0 and facing +z. The picture's uv runs 0..1 across it (an image map, or a graph). For an image map give `upright: true`: the image then reads as drawn, seen from the front; without it the picture's v runs bottom to top and an image map shows upside down (the same as `uvScale [1, -1], uvOffset [0, 1]` on its material undoes). Slots: `frame`, `mat`, `picture`.
 
-A whole room (one object per part; the window's daylight from the scene's sun and the environment, whose sky is seen through the window: `"opaque": true`, or the layers under the Scene show through the glassless opening; the window is Final's portal by itself):
+A whole room is one object per part, each building its own part of the same room from the same plan and openings, with its own
+material and texture bake. The scene's sun and environment give the daylight, and the environment's sky is seen through the window
+(`"opaque": true`, or the layers under the Scene show through the glassless opening); the window is Final's portal by itself:
 
 ```json
 "materials": {
   "plaster": { "graph": { "preset": "paintedPlaster", "color": "#ece9e3" } },
   "oak": { "graph": { "preset": "oakBoards" } },
   "white": { "base": "#efede8", "roughness": 0.45 },
-  "linen": { "graph": { "preset": "linen" }, "doubleSided": true, "translucency": 0.45, "fabric": { "threads": 300 } },
-  "pane": { "pane": true },
-  "fabric": { "graph": { "preset": "wornFabric", "color": "#b7b4ae" }, "fabric": { "weave": "basket", "threads": 300 } },
-  "furniture": { "graph": { "preset": "lacqueredWood" } },
-  "rug": { "graph": { "preset": "woolRug", "pattern": "diamonds" }, "fabric": { "weave": "pile", "threads": 420 } },
-  "shade": { "graph": { "preset": "linen" }, "translucency": 0.7, "doubleSided": true },
-  "mustard": { "graph": { "preset": "velvet", "color": "#c4952f" } },
-  "black": { "base": "#1d1d1f", "roughness": 0.42, "metalness": 0.9 },
-  "bulb": { "base": "#fff4e0", "emission": "#ffd9a0", "emissionStrength": 6 },
-  "pot": { "graph": { "preset": "glazedCeramic", "color": "#e8e4dc" } },
-  "soil": { "base": "#3a2e25", "roughness": 0.95 },
-  "leaves": { "base": "#3f6a34", "roughness": 0.55, "translucency": 0.3, "doubleSided": true },
-  "stems": { "base": "#4b6b35", "roughness": 0.6 }
+  "pane": { "pane": true }
 },
 "objects": [
   { "id": "walls", "material": "plaster", "graph": [{ "op": "room", "plan": [[-2.3, -2.7], [2.3, -2.7], [2.3, 2.7], [-2.3, 2.7]], "height": 2.7, "thickness": 0.14,
@@ -2045,27 +2211,30 @@ A whole room (one object per part; the window's daylight from the scene's sun an
   { "id": "frames", "material": "white", "graph": [{ "op": "room", "plan": [[-2.3, -2.7], [2.3, -2.7], [2.3, 2.7], [-2.3, 2.7]], "height": 2.7, "thickness": 0.14,
       "openings": [{ "wall": 3, "at": 3.05, "kind": "window", "width": 1.9, "height": 1.65, "sill": 0.62 }], "window": { "mullions": [2, 1] }, "part": "frames" }] },
   { "id": "glass", "material": "pane", "graph": [{ "op": "room", "plan": [[-2.3, -2.7], [2.3, -2.7], [2.3, 2.7], [-2.3, 2.7]], "height": 2.7, "thickness": 0.14,
-      "openings": [{ "wall": 3, "at": 3.05, "kind": "window", "width": 1.9, "height": 1.65, "sill": 0.62 }], "window": { "mullions": [2, 1] }, "part": "glass" }] },
-  { "id": "curtain", "material": "linen", "materials": ["linen", "white"], "at": [-2.12, 0, 0.95], "rot": [0, 90, 0], "graph": [{ "op": "curtain", "width": 0.75, "height": 2.45, "pleats": 6, "fullness": 2 }] },
-  { "id": "sofa", "materials": ["fabric", "furniture"], "material": "fabric", "at": [-0.25, 0, -2.23], "graph": [{ "op": "sofa", "width": 2.1, "cushions": 3 }] },
-  { "id": "rug", "material": "rug", "at": [-0.2, 0, -0.55], "graph": [{ "op": "rug", "width": 2.3, "depth": 1.6 }] },
-  { "id": "table", "material": "furniture", "at": [-0.2, 0.012, -0.85], "graph": [{ "op": "coffeeTable", "width": 0.82, "round": true }] },
-  { "id": "shelf", "material": "furniture", "at": [1.55, 0, -2.54], "graph": [{ "op": "shelf", "width": 0.9, "height": 1.95, "books": 0.8, "part": "boards" }] },
-  { "id": "books", "material": "white", "at": [1.55, 0, -2.54], "graph": [{ "op": "shelf", "width": 0.9, "height": 1.95, "books": 0.8, "part": "books" }] },
-  { "id": "cushion", "material": "mustard", "at": [-0.95, 0.68, -2.15], "rot": [-16, 8, 4], "graph": [{ "op": "cushion", "width": 0.46, "height": 0.46 }] },
-  { "id": "lamp", "materials": ["black", "shade", "bulb"], "material": "black", "at": [-1.55, 0, -2.05], "graph": [{ "op": "lamp", "height": 1.58 }] },
-  { "id": "plant", "materials": ["pot", "soil", "leaves", "stems"], "material": "pot", "at": [-1.75, 0, 1.0], "graph": [{ "op": "plant", "pot": 0.17, "potHeight": 0.34, "height": 1.35, "leaves": 40, "stems": 3, "leafWidth": 0.15, "leaf": { "outline": "oval" } }] }
+      "openings": [{ "wall": 3, "at": 3.05, "kind": "window", "width": 1.9, "height": 1.65, "sill": 0.62 }], "window": { "mullions": [2, 1] }, "part": "glass" }] }
 ],
 "env": { "background": "env", "opaque": true },
-"lights": [
-  { "id": "sun", "type": "sun", "dir": [-0.86, 0.42, -0.29], "intensity": 4.2, "color": "#ffe9cf", "size": 0.8 },
-  { "id": "bulb", "type": "point", "at": [-1.55, 1.42, -2.05], "intensity": 0.6, "color": "#ffc98a" }
-]
+"lights": [{ "id": "sun", "type": "sun", "dir": [-0.86, 0.42, -0.29], "intensity": 4.2, "color": "#ffe9cf", "size": 0.8 }]
 ```
 
-(The frames repeat the walls' plan and openings: each object builds its own part of the same room.) The whole scene is tests/rooms/scandi.mjs in the app's repository.
+The window is in wall 3, the wall at x = −2.3, so the sun's `dir` points out through it (−x). Furniture goes in as one object per op,
+each at its own `at` and `rot`, its `materials` in the op's slot order (`sofa`: upholstery, legs; `lamp`: body, shade, bulb; `plant`:
+pot, soil, leaves, stems), and as two objects of one op, at the same `at`, where vertex colours must show (`shelf` with `part: "boards"`
+and with `part: "books"`). Texture graph presets made for these parts: `paintedPlaster`, `oakBoards`, `linen`, `wornFabric` (with
+`"fabric": { "weave": "basket" }`), `velvet`, `lacqueredWood`, `woolRug` (with `"fabric": { "weave": "pile" }`), `glazedCeramic`.
 
-Light a room as one day. The sky seen through the window and the light inside must agree: a sun light needs a sky preset with its own sun in the same direction (and sunlit things outside); an overcast preset (`forest_slope_1k`, `potsdamer_platz_1k`) goes with no sun light at all, the room lit by the sky through its openings and falling off from them. The view out of the window is the preset itself, blurred at 1k, unless `env.view` gives it a picture (a photo of the street: sharp at its own resolution, the room still lit by the preset); with no picture, a garden or trees read better than a street. Glaze the windows with a `pane` (the room op's `glass` part): the light still comes in and the glass reflects the room faintly. Leave Final's `clamp` off in a room (it takes the bounced light's energy: a darker, blotchy picture). A `room` op's windows are portals by themselves while the camera is inside the room; a room built from boxes needs a `portal: true` object in each window, so the sky's light converges.
+**Daylight that reads as one day** (any room with a window): the sky seen through the window and the light inside agree.
+- Sunlit: a `sun` whose `dir` points out through the window, with a sky preset that has its own sun in the same direction (and sunlit
+  things outside). Its `size` sets the edges of the patch it throws: 0.5 crisp, 2 to 5 hazy ([lights](#lights-in-the-scene)).
+- Overcast: an overcast preset (`forest_slope_1k`, `potsdamer_platz_1k`) and no sun light at all, the room lit by the sky through its
+  openings and falling off from them. A sun light under an overcast sky throws a patch the window's sky cannot explain.
+- The view out: the preset itself, blurred at 1k, unless `env.view` gives it a picture (a photo of the street: sharp at its own
+  resolution, the room still lit by the preset); with no picture, a garden or trees read better than a street.
+- Glass: a `pane` (the room op's `glass` part): the light still comes in and the glass reflects the room faintly.
+- `clamp`: leave Final's `clamp` at 0 (off) for daylight in a room: a clamp takes the bounced light's energy, a darker, blotchy
+  picture, and the lower its value the more it takes.
+- Portals: a `room` op's windows are portals by themselves while the camera is inside the room; a room built from boxes needs a
+  `portal: true` object in each window, so the sky's light converges.
 
 ### Escape hatch
 
@@ -2108,9 +2277,16 @@ again); Draft draws the same fog through its lights, so the beams and the haze a
   `rig.render.volumeBounces` caps the scatters themselves, for the fog and the sims' smoke alike ([render](#turn-it-on-and-write-a-scene)).
 - `min`, `max`: the corners of its box, metres. Left out, the box round everything in the scene. In a room give the room's inside, so
   the sky outside its window stays clear and the sun reaching the window is not dimmed on the way.
-- Beams need a dark set and a strong, small light: a `spot` (its cone), a `sun` through an opening (a window, a gap in a roof, the trees),
-  or the environment's own sun through a window. A soft `area` light and an even sky light the fog evenly: haze, no beams. Lights' shadows
-  are what draw the shafts, so leave `castShadow` on.
+- **Beams and shafts** (in any fog): a dark set and a strong, small light: a `spot` (its cone), a `sun` through an opening (a window, a
+  gap in a roof, the trees), or the environment's own sun through a window; leave `castShadow` on, since the lights' shadows are what
+  draw the shafts. Avoid a soft `area` light or an even sky as the light: they light the fog evenly, haze with no beams. More `density`
+  → the shaft reads stronger and the far set fades (the steps under `density` above).
+- **A sunbeam that stays smooth in a moving shot** (room haze under a sun or a camera that moves): `anisotropy` 0.55 to 0.62 with
+  `bounces` 1 and `density` 0.025 to 0.035. More `anisotropy` → a brighter beam seen toward the light and a fainter one from the side,
+  its light gathered into a narrower cone; from about 0.72 up, at an ordinary `spp`, the haze round the shaft boils from frame to
+  frame, as the denoiser turns the noise of that narrow cone into moving clouds. Dust motes in the beam keep their `visible` and
+  `scale` envelope for the whole time the sun's `intensity` is above 0 and fade out with it: motes switched off while the sun still
+  lights the room vanish from the beam at once.
 - It costs little: a Final still of a room in fog at 1080p and 64 samples takes about as long as without it (0 to 0.5 s more; the first
   one of a scene a second or two more while its shaders compile); Draft adds 1 to 4 ms a frame. A scene without `fog` costs nothing.
 - Draft scatters the light of every light once, with each light's shadows, and adds the environment's light where the set leaves the sky
@@ -2274,13 +2450,13 @@ Where the Scene lets the layers below show through (no `opaque` environment, no 
 see-through in proportion to how much of the shutter something covers it, and it goes over the layers below in linear light: the frame is
 what the many sub-frames, each laid over them and averaged as light, give (an arm sweeping over dark footage keeps its brightness; laid
 in display values it came out about a third darker). The same over a gradient, a pattern or a picture `background` that fills the frame. A
-frame without motion, and a moving frame's pixels the world covers whole, go over them exactly as before.
+frame without motion, and a moving frame's pixels the world covers whole, go over them exactly as with blur off.
 
 A shadow catcher's shadow (a `catcher` object, a Rig backdrop in "Shadows only", a Scene put into footage) is the share of the light the
 objects take from the floor, and it is taken from the footage, or the project's background, in linear light: a shadow that takes half the
 light leaves half of it (laid in display values it left about a fifth, so shadows came out far darker than real shadows in the same shot).
 On a frame traced moving, an object's smear over a catcher keeps the object's own colour for the share of the shutter it covers each
-pixel, and the floor's share keeps its shadow (the smear used to come out black over the floor and dark over the sky).
+pixel, and the floor's share keeps its shadow.
 
 In **Draft** a frame whose motion is all inside the world draws the world at each sub-frame's time and averages their light before the
 film look, as Final's trace does, so Draft's blur and Final's agree in direction, length and look (a fast object's tails fade alike);

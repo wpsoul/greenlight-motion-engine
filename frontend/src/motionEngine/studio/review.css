@@ -178,12 +178,24 @@ body:not(.rv-mode-edit) .rv-edit-toolbar{display:none}
 /* (chatswitch) a 3D film's Draft 3D | Final 3D in the player bar, after Loop and before the time (worldSwitch.js): the app's own player-bar
    control (videoEditor.css .ve-world-final, .ve-ratio-toggle, .ve-world-final-btn, -status: one button, its dot green under Final, the
    trace's samples before it). The chat layout's places for it: chat.css. The start badge: the app's WorldLoadBadge over the picture */
-.glm-app .rv-w3d{flex:none;display:inline-flex;align-items:center;gap:4px;order:2;margin-left:auto}
+.glm-app .rv-w3d{position:relative;flex:none;display:inline-flex;align-items:center;gap:4px;order:2;margin-left:auto}
 body:not(.original) .glm-app .glm-transport .rv-w3d ~ .glm-time{margin-left:0}
 .glm-app .rv-w3d-toggle{display:flex;align-items:center;gap:6px;height:26px;padding:4px 9px;border:1px solid #333;border-radius:6px;background:transparent;color:#bbb;font:12px/1 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
 .glm-app .rv-w3d-toggle:hover:not(:disabled){background:#2a2a2a;border-color:#444;color:#fff}
 .glm-app .rv-w3d-toggle.on{color:#fff}
 .glm-app .rv-w3d-toggle:disabled{opacity:.45;cursor:not-allowed}
+.glm-app .rv-w3d-draft[hidden]{display:none}
+.rv-w3d-caret{font-size:10px;opacity:.7;margin-left:-1px}
+.rv-w3d-pop{position:absolute;bottom:calc(100% + 6px);right:0;z-index:200;width:220px;padding:6px;border-radius:9px;background:#1b1b1f;box-shadow:0 12px 36px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.08);display:flex;flex-direction:column;gap:3px}
+.rv-w3d-pop[hidden]{display:none}
+.rv-w3d-opt{display:flex;flex-direction:column;gap:2px;width:100%;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;color:#c8cbd2;text-align:left;cursor:pointer;font:12px/1.2 system-ui,-apple-system,sans-serif}
+.rv-w3d-opt:hover{background:rgba(255,255,255,.06);color:#fff}
+.rv-w3d-opt.on{background:rgba(53,214,160,.12);border-color:rgba(53,214,160,.45);color:#fff}
+.rv-w3d-opt-h{display:flex;align-items:center;gap:6px;font-weight:600}
+.rv-w3d-opt-h i{width:6px;height:6px;border-radius:50%;background:#5b5b64;flex:none}
+.rv-w3d-opt.on .rv-w3d-opt-h i{background:#35d6a0}
+.rv-w3d-opt-d{font-size:10.5px;color:#8c9099;padding-left:12px}
+.rv-w3d-opt.on .rv-w3d-opt-d{color:#b5bcc6}
 .rv-w3d-toggle i{width:7px;height:7px;border-radius:50%;background:#5b5b64;transition:background-color .2s cubic-bezier(.4,0,.2,1)}
 .rv-w3d-toggle.on i{background:#35d6a0}
 .rv-w3d-status{margin-right:4px;font:12px/1 system-ui,-apple-system,sans-serif;color:#8a8a93;font-variant-numeric:tabular-nums;white-space:nowrap}

@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.6.0 (2026-11-30)
+
+The engine inside is the Video Editor of GreenLight Dash 16.7.110 (0.5.10's and 0.5.11's was 16.7.6's). It takes the 3D plugin
+greenlight-motion-3d 0.1.7 (`~0.1.7`).
+
+**Sequences filmed by the project's camera**
+- **Unbound sequences are no longer cut at their own frame.** A sequence drew its layers on a plate the size of the frame, so
+  whatever reached past it was cut off; with `"unbound": true` its layers are drawn in the project's space.
+- **Parent camera:** `"parentCamera": true` beside `"unbound": true` films a sequence with the project's Camera layer, so a
+  preset (Carousel, Media Orbit, Tiled Gallery, Curved Wall, Card Corridor, Media Tunnel) stands in the scene and the camera moves
+  round it.
+- **BEHIND, picture by picture:** a sequence with a track matte from an AR video's person (`matte.dist` + `pxPerM`) passes behind
+  that person card by card, by depth, instead of all in front or all behind.
+
+**3D Scenes**
+- **Particles are part of the 3D Scene** (the 3D plugin's particle system: lit by the Scene, cast and take shadows, hit the floor
+  and objects, collide with each other, ride the Scene's other simulations, keyframed settings, real trails that follow each
+  particle's path). The flat particle layer stays.
+- **Depth of field in Draft is close to Final**: what is far out of focus is a smooth wash, and the blur reaches a quarter of the
+  frame's height.
+- **The Draft type and the Final quality are saved in the project** (`data.worldPreview`).
+- The frame exactly on a cut between two Scene layers shows the Scene that starts there; a layer shorter than 0.1 s is lengthened
+  to 0.1 s.
+
+**Everything else** of the Video Editor from 16.7.7 to 16.7.110 that a project can use: the scene schema, field help and the
+validator's messages read as in the app; the skill references are the app's video pages of 16.7.110.
+
+
+Guide only: the engine and the script converter are 0.5.10's.
+
+- **No example film in the scene-script guide.** The finished "Bean There — opening day" script is gone from
+  `skill/references/scene-script.md` and from the guide the script module gives (`scriptFormatGuide`). Agents were copying
+  its look. Nothing takes its place: the look comes from the brief and the video skill (`references/video-design.md`).
+- **The 3D Scene example teaches the format only.** A line above it says it is for the structure and the syntax, not a guide
+  for the 3D: what the scene shows comes from the brief and the video skill.
+
+## 0.5.10 (2026-11-27)
+
+The engine inside is the Video Editor of GreenLight Dash 16.7.6 (0.5.9's was 16.6.80's). It takes the 3D plugin
+greenlight-motion-3d 0.1.5 (`~0.1.5`).
+
+**Skill & workflow defaults**
+- **Direct video editing and creation by default:** removed forced routing into the multi-step `motion-film / custom`
+  workflow so simple cuts, edits, and direct video requests build directly with the CLI (`script`, `apply`,
+  `project.json`). Guided AI film workflows (`motion-film / custom` and PRO templates on the `greenlight` MCP server)
+  remain connected and run on explicit request.
+- **Design rules up front:** `skill/SKILL.md` now opens with `Design rules (read first)`, pointing straight to
+  `skill/references/video-design.md` and `video-motion-notes.md` with the key *Never* / *Prefer* defaults summarized
+  before any build or visible edit.
+
+**Video Editor & 3D poses**
+- **Camera dolly has no ±3000 px stop:** dolly fields, keyframes, preview scroll, and saved projects reach as far as
+  the shot needs.
+- **Rigify split-twist IK & sub-node OBBs:** two-bone `ik` constraints skip inline `.001`/`twist`/`roll` sub-bones and
+  share wrist pronation (`twistShare`) cleanly; hand discovery prefers skinned `DEF-*` chains and `modelBoxShape`
+  supports sub-node bounds (`{ model, bone }`).
+
 ## 0.5.9 (2026-11-24)
 
 The engine inside is the Video Editor of GreenLight Dash 16.6.80 (0.5.8's was 16.5.94's). It takes the 3D plugin

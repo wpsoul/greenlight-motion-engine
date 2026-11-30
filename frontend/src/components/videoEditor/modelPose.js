@@ -23,7 +23,7 @@
  * Nothing here draws or allocates per frame beyond a few scratch objects; the source clips are read, never written.
  */
 import * as THREE from 'three';
-import { sampleTrack, sampleQuatTrack, sampleStep, sampleField, objectPose, isAnimated, clockAt } from '../../world3d/keys.js';
+import { sampleTrack, sampleQuatTrack, sampleStep, sampleField, objectPose, isAnimated, clockAt, easeOf } from '../../world3d/keys.js';
 import { audioClockSongTime } from '../../world3d/audioClock.js';
 import { VISEMES, NOD_DEGREES, EYE_DEGREES, lipsyncAt, lipsyncProblem, openFromLevel, emphasisFromLevel, speechTargets, speechWeights } from '../../world3d/lipsync.js';
 import { applyHandShapes, evaluateSkinnedExtremalPoint, pointClearanceFromShape, solvePinchConstraint } from './handPose.js';
@@ -458,6 +458,46 @@ function targetPoint(rig, ref, t, ctx, out, warn) {
   return null;
 }
 
+/**
+ * Resolve a keyable 3D target field (`target`, `pole`) at time `t`, seamlessly interpolating in world space across heterogeneous
+ * `POSE_TARGET` refs (`[x, y, z]`, `"@id"`, `{ bone, point }`, `{ model, bone, point }`) with optional per-segment `arc: [dx, dy, dz]`.
+ */
+function resolveKeyedTargetPoint(rig, control, field, t, ctx, out, warn) {
+  const track = control?.keys?.[field];
+  if (Array.isArray(track) && track.length) {
+    if (t <= track[0].t) {
+      return { point: targetPoint(rig, track[0].v, t, ctx, out, warn), ref: track[0].v, singleRef: true };
+    }
+    const last = track[track.length - 1];
+    if (t >= last.t) {
+      return { point: targetPoint(rig, last.v, t, ctx, out, warn), ref: last.v, singleRef: true };
+    }
+    let i = 0;
+    while (i < track.length - 2 && t >= track[i + 1].t) i += 1;
+    const a = track[i], b = track[i + 1];
+    const u = easeOf(a.ease)((t - a.t) / Math.max(1e-6, b.t - a.t));
+    const pa = targetPoint(rig, a.v, t, ctx, new THREE.Vector3(), warn);
+    const pb = targetPoint(rig, b.v, t, ctx, new THREE.Vector3(), warn);
+    if (!pa || !pb) {
+      const pFallback = pa || pb;
+      return { point: pFallback ? out.copy(pFallback) : null, ref: pa ? a.v : b.v, singleRef: true };
+    }
+    out.copy(pa).lerp(pb, u);
+    if (Array.isArray(a.arc) && a.arc.length >= 3) {
+      const scale = ctx?.metresToSpace ?? ctx?.unitsPerMetre ?? 1000;
+      const wArc = 4 * u * (1 - u);
+      out.x += num(a.arc[0], 0) * scale * wArc;
+      out.y += num(a.arc[1], 0) * scale * wArc;
+      out.z += num(a.arc[2], 0) * scale * wArc;
+    }
+    const sameRef = JSON.stringify(a.v) === JSON.stringify(b.v) && !a.arc;
+    return { point: out, ref: u < 0.5 ? a.v : b.v, singleRef: sameRef };
+  }
+  const ref = control?.[field] !== undefined ? control[field] : null;
+  if (ref === null || ref === undefined) return { point: null, ref: null, singleRef: true };
+  return { point: targetPoint(rig, ref, t, ctx, out, warn), ref, singleRef: true };
+}
+
 /** A node's world rotation set to `q`, through its parent (the local rotation that gives it), blended from the current one by w. */
 function setWorldQuaternion(n, q, w) {
   n.parent.updateWorldMatrix(true, false);
@@ -469,6 +509,102 @@ function setWorldQuaternion(n, q, w) {
 
 const worldQuat = (n, out) => { n.updateWorldMatrix(true, false); n.matrixWorld.decompose(_v5, out, _s); return out; };
 const worldPos = (n, out) => { n.updateWorldMatrix(true, false); return out.setFromMatrixPosition(n.matrixWorld); };
+
+function restPosInRoot(rig, n, out) {
+  const chain = [];
+  for (let p = n; p && p !== rig.root && rig.index.has(p); p = p.parent) chain.unshift(p);
+  const m = new THREE.Matrix4();
+  const step = new THREE.Matrix4();
+  for (const p of chain) {
+    const r = rig.rest[rig.index.get(p)];
+    if (!r) break;
+    m.multiply(step.compose(r.p, r.q, r.s));
+  }
+  return out.setFromMatrixPosition(m);
+}
+
+/** True when `bone` is an inline split/twist sub-segment of `bone.parent` (e.g. Rigify `DEF-forearm.R.001` under `DEF-forearm.R`, or `LeftForeArmTwist` under `Forearm.L`). */
+function isInlineSplitTwistBone(rig, bone, child) {
+  const parent = bone?.parent;
+  if (!bone || !parent || parent === rig.root || !rig.index.has(bone) || !rig.index.has(parent)) return false;
+  const bn = String(bone.name || '');
+  const pn = String(parent.name || '');
+  if (!bn || !pn) return false;
+  const strippedDotNum = bn.replace(/[._:-]0+\d+$/, '');
+  const strippedSanNum = bn.replace(/([A-Za-z])0+\d+$/, '$1');
+  const strippedMidNum = bn.replace(/([._:-])0+\d+(?=[._:-][LRlr]$)/, '');
+  const sameSplitStem = (strippedDotNum !== bn && (strippedDotNum === pn || sanitized(strippedDotNum) === sanitized(pn)))
+    || (strippedSanNum !== bn && (strippedSanNum === pn || sanitized(strippedSanNum) === sanitized(pn)))
+    || (strippedMidNum !== bn && (strippedMidNum === pn || sanitized(strippedMidNum) === sanitized(pn)));
+  const explicitTwist = /(?:^|[^a-zA-Z])(twist|roll|split)(?:[^a-zA-Z]|$)/i.test(bn) || /[a-z](Twist|Roll|Split)/.test(bn);
+  if (!sameSplitStem && !explicitTwist) return false;
+
+  const pGp = restPosInRoot(rig, parent, new THREE.Vector3());
+  const pBone = restPosInRoot(rig, bone, new THREE.Vector3());
+  const pChild = restPosInRoot(rig, child, new THREE.Vector3());
+  const v1 = pBone.clone().sub(pGp);
+  const v2 = pChild.clone().sub(pBone);
+  if (v1.lengthSq() > 1e-10 && v2.lengthSq() > 1e-10) {
+    if (v1.normalize().dot(v2.normalize()) < 0.75) return false;
+  }
+  return true;
+}
+
+/** Resolve `{ top, upperSplits, mid, lowerSplits }` for two-bone IK on `end`, supporting explicit `c.mid`/`c.top` or automatic split-twist chains. */
+function resolveIkChain(rig, end, c, warn) {
+  let mid = null;
+  const lowerSplits = [];
+  if (c.mid) {
+    mid = nodeByName(rig, c.mid);
+    if (!mid || !rig.index.has(mid)) { warn('unknown_bone', `pose: ik mid bone "${c.mid}" not found`); return null; }
+    let ok = false;
+    for (let p = end.parent; p && p !== rig.root && rig.index.has(p); p = p.parent) {
+      if (p === mid) { ok = true; break; }
+      lowerSplits.unshift(p);
+    }
+    if (!ok) { warn('ik_chain', `pose: ik mid "${c.mid}" is not an ancestor of "${c.bone}"`); return null; }
+  } else {
+    let cur = end.parent;
+    let prev = end;
+    while (cur && isInlineSplitTwistBone(rig, cur, prev)) {
+      lowerSplits.unshift(cur);
+      prev = cur;
+      cur = cur.parent;
+    }
+    mid = cur;
+  }
+  if (!mid || mid === rig.root || !rig.index.has(mid)) {
+    warn('ik_chain', `pose: ik bone "${c.bone}" needs a parent and a grandparent`);
+    return null;
+  }
+
+  let top = null;
+  const upperSplits = [];
+  if (c.top) {
+    top = nodeByName(rig, c.top);
+    if (!top || !rig.index.has(top)) { warn('unknown_bone', `pose: ik top bone "${c.top}" not found`); return null; }
+    let ok = false;
+    for (let p = mid.parent; p && p !== rig.root && rig.index.has(p); p = p.parent) {
+      if (p === top) { ok = true; break; }
+      upperSplits.unshift(p);
+    }
+    if (!ok) { warn('ik_chain', `pose: ik top "${c.top}" is not an ancestor of "${mid.name}"`); return null; }
+  } else {
+    let cur = mid.parent;
+    let prev = mid;
+    while (cur && isInlineSplitTwistBone(rig, cur, prev)) {
+      upperSplits.unshift(cur);
+      prev = cur;
+      cur = cur.parent;
+    }
+    top = cur;
+  }
+  if (!top || !rig.index.has(top)) {
+    warn('ik_chain', `pose: ik bone "${c.bone}" needs a parent and a grandparent`);
+    return null;
+  }
+  return { top, upperSplits, mid, lowerSplits };
+}
 
 /** The direction a bone faces, in its own space: `axis`, else the model's front (+Z of the file, or `forward`) as the bone holds it at rest. */
 function aimAxis(rig, n, c) {
@@ -487,7 +623,7 @@ const SOLVE = {
   lookAt(rig, c, t, w, L, ctx, warn) {
     const n = nodeByName(rig, c.bone);
     if (!n) { warn('unknown_bone', `pose: lookAt bone "${c.bone}" not found`); return; }
-    const target = targetPoint(rig, controlValue(c, 'target', t, null), t, ctx, new THREE.Vector3(), warn);
+    const target = resolveKeyedTargetPoint(rig, c, 'target', t, ctx, new THREE.Vector3(), warn).point;
     if (!target) return;
     const axis = aimAxis(rig, n, c).clone();
     const limit = num(Number(c.limit), 180) * DEG;
@@ -532,11 +668,13 @@ const SOLVE = {
   ik(rig, c, t, w, L, ctx, warn) {
     const end = nodeByName(rig, c.bone);
     if (!end) { warn('unknown_bone', `pose: ik bone "${c.bone}" not found`); return; }
-    const mid = end.parent, top = mid?.parent;
-    if (!mid || !top || !rig.index.has(top)) { warn('ik_chain', `pose: ik bone "${c.bone}" needs a parent and a grandparent`); return; }
+    const chainInfo = resolveIkChain(rig, end, c, warn);
+    if (!chainInfo) return;
+    const { top, upperSplits, mid, lowerSplits } = chainInfo;
     if (!maskAllows(rig, L.mask, top, 'q') && !maskAllows(rig, L.mask, mid, 'q')) return;
-    const targetRef = controlValue(c, 'target', t, null);
-    const target = targetPoint(rig, targetRef, t, ctx, new THREE.Vector3(), warn);
+    const resolvedTarget = resolveKeyedTargetPoint(rig, c, 'target', t, ctx, new THREE.Vector3(), warn);
+    const target = resolvedTarget.point;
+    const targetRef = resolvedTarget.ref;
     if (!target) return;
     let tip = null;
     if (c.tip) {
@@ -545,12 +683,15 @@ const SOLVE = {
       for (let p = tip; p; p = p.parent) if (p === end) { under = true; break; }
       if (!tip || !under) { warn('unknown_bone', `pose: ik tip "${c.tip}" is not a bone under "${c.bone}"`); tip = null; }
     }
-    const poleRef = controlValue(c, 'pole', t, null);
-    const pole = poleRef !== null && poleRef !== undefined ? targetPoint(rig, poleRef, t, ctx, new THREE.Vector3(), warn) : null;
+    const pole = resolveKeyedTargetPoint(rig, c, 'pole', t, ctx, new THREE.Vector3(), warn).point;
 
-    const orientVal = controlValue(c, 'orient', t, undefined);
+    const orientTrack = Array.isArray(c.keys?.orient) && c.keys.orient.length ? c.keys.orient : null;
+    const staticOrientVal = c.orient;
+    const hasOrient = orientTrack
+      ? orientTrack.some((k) => k?.v !== undefined && k?.v !== false && k?.v !== null)
+      : (staticOrientVal !== undefined && staticOrientVal !== false && staticOrientVal !== null);
+    const orientVal = orientTrack ? controlValue(c, 'orient', t, undefined) : staticOrientVal;
     const rotVal = controlValue(c, 'rot', t, null);
-    const hasOrient = orientVal !== undefined && orientVal !== false && orientVal !== null;
     const hasRot = Array.isArray(rotVal) && rotVal.length >= 3;
     const wantsEndOrient = (hasOrient || hasRot) && maskAllows(rig, L.mask, end, 'q');
     const qRotLocal = hasRot
@@ -559,45 +700,87 @@ const SOLVE = {
       )
       : null;
     const endBaseLocalQ = end.quaternion.clone();
+    const topFromQ = top.quaternion.clone();
+    const midFromQ = mid.quaternion.clone();
+    const upperSplitFromQ = upperSplits.map((b) => b.quaternion.clone());
+    const lowerSplitFromQ = lowerSplits.map((b) => b.quaternion.clone());
+    const rawTwistShare = controlValue(c, 'twistShare', t, undefined);
+    const twistShare = lowerSplits.length ? clamp01(num(Number(rawTwistShare), 0.55)) : 0;
+    let lastTwistDeg = 0;
 
-    // Resolve optional aim target point once if orient.aim is a target ref
-    let aimPt = null;
-    if (hasOrient && typeof orientVal === 'object' && !Array.isArray(orientVal) && orientVal.aim && !Array.isArray(orientVal.aim)) {
-      aimPt = targetPoint(rig, orientVal.aim, t, ctx, new THREE.Vector3(), warn);
-    }
+    // Distribute a share of `end`'s axial pronation/supination twist onto inline forearm split bones (`lowerSplits`)
+    // around each split bone's child axis so `end` keeps its exact solved world position and world quaternion.
+    const distributeForearmTwist = (desiredEndWorldQ) => {
+      if (!(twistShare > 1e-6) || !lowerSplits.length || !desiredEndWorldQ) return;
+      const activeSplits = lowerSplits.filter((b) => maskAllows(rig, L.mask, b, 'q'));
+      if (!activeSplits.length) return;
+      for (let i = 0; i < lowerSplits.length; i += 1) {
+        if (maskAllows(rig, L.mask, lowerSplits[i], 'q')) lowerSplits[i].quaternion.copy(lowerSplitFromQ[i]);
+      }
+      mid.updateWorldMatrix(true, true);
+      const uForearm = worldPos(end, new THREE.Vector3()).sub(worldPos(mid, new THREE.Vector3()));
+      if (uForearm.lengthSq() < 1e-12) return;
+      uForearm.normalize();
 
-    const computeEndQuat = () => {
-      if (!hasOrient) return null;
-      let qBase = null;
-      if (orientVal === true) {
+      const endRestQ = rig.rest[rig.index.get(end)]?.q || endBaseLocalQ;
+      const qUntwistedWorld = worldQuat(end.parent, new THREE.Quaternion()).multiply(endRestQ);
+      const qRel = desiredEndWorldQ.clone().multiply(qUntwistedWorld.invert());
+      if (qRel.w < 0) qRel.set(-qRel.x, -qRel.y, -qRel.z, -qRel.w);
+      const dotU = qRel.x * uForearm.x + qRel.y * uForearm.y + qRel.z * uForearm.z;
+      const theta = THREE.MathUtils.clamp(2 * Math.atan2(dotU, qRel.w), -120 * DEG, 120 * DEG);
+      const perBoneRad = (theta * twistShare) / activeSplits.length;
+      lastTwistDeg = (theta * twistShare) / DEG;
+
+      for (let i = 0; i < lowerSplits.length; i += 1) {
+        const tw = lowerSplits[i];
+        if (!maskAllows(rig, L.mask, tw, 'q')) continue;
+        const nextNode = lowerSplits[i + 1] || end;
+        const axis = worldPos(nextNode, new THREE.Vector3()).sub(worldPos(tw, new THREE.Vector3()));
+        if (axis.lengthSq() < 1e-12) axis.copy(uForearm);
+        else axis.normalize();
+        const qStep = new THREE.Quaternion().setFromAxisAngle(axis, perBoneRad);
+        setWorldQuaternion(tw, qStep.multiply(worldQuat(tw, new THREE.Quaternion())), 1);
+      }
+      if (maskAllows(rig, L.mask, end, 'q')) {
+        setWorldQuaternion(end, desiredEndWorldQ, 1);
+      }
+    };
+
+    const orientSpecToQuat = (spec) => {
+      if (spec === undefined || spec === false || spec === null) return null;
+      if (spec === true) {
         if (targetRef && typeof targetRef === 'object' && !Array.isArray(targetRef) && targetRef.bone && !targetRef.model) {
           const tn = nodeByName(rig, targetRef.bone);
-          qBase = tn ? worldQuat(tn, new THREE.Quaternion()) : worldQuat(end, new THREE.Quaternion());
-        } else {
-          const tm = ctx.resolveMatrix?.(targetRef, t);
-          if (tm) {
-            qBase = new THREE.Quaternion();
-            tm.decompose(_v5, qBase, _s);
-          } else {
-            qBase = worldQuat(end, new THREE.Quaternion());
-          }
+          return tn ? worldQuat(tn, new THREE.Quaternion()) : worldQuat(end, new THREE.Quaternion());
         }
-      } else if (Array.isArray(orientVal) && orientVal.length >= 3) {
-        qBase = new THREE.Quaternion().setFromEuler(
-          new THREE.Euler(num(orientVal[0], 0) * DEG, num(orientVal[1], 0) * DEG, num(orientVal[2], 0) * DEG, 'XYZ'),
+        const tm = ctx.resolveMatrix?.(targetRef, t);
+        if (tm) {
+          const qT = new THREE.Quaternion();
+          tm.decompose(_v5, qT, _s);
+          return qT;
+        }
+        return worldQuat(end, new THREE.Quaternion());
+      }
+      if (Array.isArray(spec) && spec.length >= 3) {
+        return new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(num(spec[0], 0) * DEG, num(spec[1], 0) * DEG, num(spec[2], 0) * DEG, 'XYZ'),
         );
-      } else if (typeof orientVal === 'object') {
-        const aimDir = Array.isArray(orientVal.aim) && orientVal.aim.length >= 3
-          ? new THREE.Vector3(num(orientVal.aim[0], 0), num(orientVal.aim[1], 0), num(orientVal.aim[2], 1))
-          : (aimPt ? aimPt.clone().sub(worldPos(end, new THREE.Vector3())) : target.clone().sub(worldPos(end, new THREE.Vector3())));
+      }
+      if (typeof spec === 'object') {
+        const aimPt = spec.aim && !Array.isArray(spec.aim)
+          ? targetPoint(rig, spec.aim, t, ctx, new THREE.Vector3(), warn)
+          : null;
+        const aimDir = Array.isArray(spec.aim) && spec.aim.length >= 3
+          ? new THREE.Vector3(num(spec.aim[0], 0), num(spec.aim[1], 0), num(spec.aim[2], 1))
+          : (aimPt ? aimPt.sub(worldPos(end, new THREE.Vector3())) : target.clone().sub(worldPos(end, new THREE.Vector3())));
         if (aimDir.lengthSq() > 1e-12) aimDir.normalize();
         else aimDir.set(0, 0, 1);
 
-        const localAxis = aimAxis(rig, end, { axis: orientVal.axis, forward: orientVal.forward }).clone();
+        const localAxis = aimAxis(rig, end, { axis: spec.axis, forward: spec.forward }).clone();
         const curQ = worldQuat(end, new THREE.Quaternion());
 
-        if (Array.isArray(orientVal.up) && orientVal.up.length >= 3) {
-          const worldUp = new THREE.Vector3(num(orientVal.up[0], 0), num(orientVal.up[1], 1), num(orientVal.up[2], 0));
+        if (Array.isArray(spec.up) && spec.up.length >= 3) {
+          const worldUp = new THREE.Vector3(num(spec.up[0], 0), num(spec.up[1], 1), num(spec.up[2], 0));
           if (worldUp.lengthSq() > 1e-12) worldUp.normalize();
           else worldUp.set(0, 1, 0);
 
@@ -605,7 +788,7 @@ const SOLVE = {
           if (wRight.lengthSq() > 1e-10) {
             wRight.normalize();
             const wUp = new THREE.Vector3().crossVectors(aimDir, wRight).normalize();
-            let localUp = aimAxis(rig, end, { axis: orientVal.upAxis, forward: [0, 1, 0] }).clone();
+            let localUp = aimAxis(rig, end, { axis: spec.upAxis, forward: [0, 1, 0] }).clone();
             if (Math.abs(localUp.dot(localAxis)) > 0.98) {
               localUp = aimAxis(rig, end, { forward: Math.abs(localAxis.y) < 0.9 ? [0, 1, 0] : [1, 0, 0] }).clone();
             }
@@ -613,15 +796,41 @@ const SOLVE = {
             const lUp = new THREE.Vector3().crossVectors(localAxis, lRight).normalize();
             const mW = new THREE.Matrix4().makeBasis(wRight, wUp, aimDir);
             const mL = new THREE.Matrix4().makeBasis(lRight, lUp, localAxis);
-            qBase = new THREE.Quaternion().setFromRotationMatrix(mW.multiply(mL.transpose()));
-          } else {
-            const curAim = localAxis.clone().applyQuaternion(curQ).normalize();
-            qBase = new THREE.Quaternion().setFromUnitVectors(curAim, aimDir).multiply(curQ);
+            return new THREE.Quaternion().setFromRotationMatrix(mW.multiply(mL.transpose()));
           }
-        } else {
           const curAim = localAxis.clone().applyQuaternion(curQ).normalize();
-          qBase = new THREE.Quaternion().setFromUnitVectors(curAim, aimDir).multiply(curQ);
+          return new THREE.Quaternion().setFromUnitVectors(curAim, aimDir).multiply(curQ);
         }
+        const curAim = localAxis.clone().applyQuaternion(curQ).normalize();
+        return new THREE.Quaternion().setFromUnitVectors(curAim, aimDir).multiply(curQ);
+      }
+      return null;
+    };
+
+    const computeEndQuat = () => {
+      if (!hasOrient) return null;
+      let qBase = null;
+      if (orientTrack) {
+        if (t <= orientTrack[0].t) {
+          qBase = orientSpecToQuat(orientTrack[0].v);
+        } else if (t >= orientTrack[orientTrack.length - 1].t) {
+          qBase = orientSpecToQuat(orientTrack[orientTrack.length - 1].v);
+        } else {
+          let i = 0;
+          while (i < orientTrack.length - 2 && t >= orientTrack[i + 1].t) i += 1;
+          const a = orientTrack[i], b = orientTrack[i + 1];
+          const u = easeOf(a.ease)((t - a.t) / Math.max(1e-6, b.t - a.t));
+          const qa = orientSpecToQuat(a.v);
+          const qb = orientSpecToQuat(b.v);
+          if (qa && qb) {
+            if (qa.dot(qb) < 0) qb.set(-qb.x, -qb.y, -qb.z, -qb.w);
+            qBase = qa.slerp(qb, u).normalize();
+          } else {
+            qBase = qa || qb;
+          }
+        }
+      } else {
+        qBase = orientSpecToQuat(staticOrientVal);
       }
       return qBase && qRotLocal ? qBase.clone().multiply(qRotLocal) : qBase;
     };
@@ -650,7 +859,8 @@ const SOLVE = {
       const clM = num(Number(surfaceVal && typeof surfaceVal === 'object' ? surfaceVal.clearance : c.clearance), 0);
       clearanceSpace = clM * metresToSpace;
 
-      const hasExplicitPoint = Array.isArray(targetRef)
+      const hasExplicitPoint = !resolvedTarget.singleRef
+        || Array.isArray(targetRef)
         || (targetRef && typeof targetRef === 'object' && !Array.isArray(targetRef) && Array.isArray(targetRef.point));
       const refKey = typeof targetRef === 'string' ? targetRef.replace(/^@/, '') : targetRef;
       const targetShape = !hasExplicitPoint && refKey
@@ -668,9 +878,9 @@ const SOLVE = {
           }
           if (pointClearanceFromShape(_v5.copy(target).addScaledVector(surfaceNormal, hi), targetShape) >= 0) {
             for (let it = 0; it < 20; it += 1) {
-              const mid = 0.5 * (lo + hi);
-              if (pointClearanceFromShape(_v5.copy(target).addScaledVector(surfaceNormal, mid), targetShape) < 0) lo = mid;
-              else hi = mid;
+              const midStep = 0.5 * (lo + hi);
+              if (pointClearanceFromShape(_v5.copy(target).addScaledVector(surfaceNormal, midStep), targetShape) < 0) lo = midStep;
+              else hi = midStep;
             }
             surfaceTarget = target.clone().addScaledVector(surfaceNormal, 0.5 * (lo + hi));
           }
@@ -682,15 +892,19 @@ const SOLVE = {
     // that offset turns with the forearm and skin, so it is solved iteratively
     const passes = wantsSurface ? 8 : (tip ? (wantsEndOrient ? 8 : 6) : 1);
     let l1 = 0, l2 = 0, tLen = 0;
-    if (passes > 1) rig.ikFrom = [top.quaternion.clone(), mid.quaternion.clone(), endBaseLocalQ.clone()];
+    if (passes > 1) rig.ikFrom = [topFromQ, midFromQ, endBaseLocalQ];
     // Orient end before pass 0 so tip/skin offset already matches the target orientation
     if (wantsEndOrient && (tip || wantsSurface)) {
       if (hasOrient) {
         const q0Target = computeEndQuat();
-        if (q0Target) setWorldQuaternion(end, q0Target, 1);
+        if (q0Target) {
+          setWorldQuaternion(end, q0Target, 1);
+          distributeForearmTwist(q0Target);
+        }
       } else if (qRotLocal) {
         end.quaternion.copy(endBaseLocalQ).multiply(qRotLocal);
         end.updateWorldMatrix(true, true);
+        distributeForearmTwist(worldQuat(end, new THREE.Quaternion()));
       }
     }
 
@@ -726,6 +940,12 @@ const SOLVE = {
         } else if (tip) {
           goal.add(surfaceTarget.clone().sub(worldPos(tip, new THREE.Vector3())));
         }
+      }
+      if (lowerSplits.length) {
+        for (let i = 0; i < lowerSplits.length; i += 1) {
+          if (maskAllows(rig, L.mask, lowerSplits[i], 'q')) lowerSplits[i].quaternion.copy(lowerSplitFromQ[i]);
+        }
+        mid.updateWorldMatrix(true, true);
       }
       const a = worldPos(top, new THREE.Vector3()), b = worldPos(mid, new THREE.Vector3()), e = worldPos(end, new THREE.Vector3());
       l1 = a.distanceTo(b); l2 = b.distanceTo(e);
@@ -789,19 +1009,30 @@ const SOLVE = {
         }
         if (limits?.end && clampLocalLimits(rig, end, limits.end)) clamped = true;
       }
+      if (lowerSplits.length && twistShare > 1e-6) {
+        distributeForearmTwist(worldQuat(end, new THREE.Quaternion()));
+      }
     }
     if (passes > 1 && w < 1) {
       // part of the way: from the pose before the IK to the solved one
-      const [q0, q1, q2] = rig.ikFrom;
-      top.quaternion.copy(q0.slerp(top.quaternion, w));
-      mid.quaternion.copy(q1.slerp(mid.quaternion, w));
-      if (wantsEndOrient) end.quaternion.copy(q2.slerp(end.quaternion, w));
+      top.quaternion.copy(topFromQ.clone().slerp(top.quaternion, w));
+      for (let i = 0; i < upperSplits.length; i += 1) {
+        upperSplits[i].quaternion.copy(upperSplitFromQ[i].clone().slerp(upperSplits[i].quaternion, w));
+      }
+      mid.quaternion.copy(midFromQ.clone().slerp(mid.quaternion, w));
+      for (let i = 0; i < lowerSplits.length; i += 1) {
+        lowerSplits[i].quaternion.copy(lowerSplitFromQ[i].clone().slerp(lowerSplits[i].quaternion, w));
+      }
+      if (wantsEndOrient || lowerSplits.length) end.quaternion.copy(endBaseLocalQ.clone().slerp(end.quaternion, w));
       top.updateWorldMatrix(false, true);
     }
 
+    const hasSplitChain = mid !== end.parent || top !== mid.parent;
     const report = {
       type: 'ik',
       bone: c.bone,
+      ...(hasSplitChain ? { midBone: mid.name, topBone: top.name } : {}),
+      ...(lowerSplits.length && twistShare > 1e-6 ? { twistDeg: +lastTwistDeg.toFixed(2) } : {}),
       ...(tip ? { tip: c.tip } : {}),
       weight: +w.toFixed(4),
       distance: +worldPos(tip || end, new THREE.Vector3()).distanceTo(surfaceTarget).toFixed(4),
@@ -1345,7 +1576,28 @@ export function poseMayMove(pose, a, b, { speech = null } = {}) {
   const m = (a + b) / 2;
   const sampleVal = (track, x) => {
     const first = track[0]?.v;
-    return typeof first === 'string' || typeof first === 'boolean' ? sampleStep(track, x) : sampleTrack(track, x);
+    const kinds = new Set(track.map((k) => (Array.isArray(k?.v) ? 'arr' : typeof k?.v)));
+    if (kinds.size > 1 || typeof first === 'string' || typeof first === 'boolean') {
+      if (x <= track[0].t) return track[0].v;
+      const last = track[track.length - 1];
+      if (x >= last.t) return last.v;
+      let i = 0;
+      while (i < track.length - 2 && x >= track[i + 1].t) i += 1;
+      const ka = track[i], kb = track[i + 1];
+      if (JSON.stringify(ka.v) === JSON.stringify(kb.v) && !ka.arc) return ka.v;
+      const u = easeOf(ka.ease)((x - ka.t) / Math.max(1e-6, kb.t - ka.t));
+      return { __seg: i, u: +u.toFixed(6) };
+    }
+    if (track.some((k) => Array.isArray(k?.arc))) {
+      let i = 0;
+      while (i < track.length - 2 && x >= track[i + 1].t) i += 1;
+      if (x > track[0].t && x < track[track.length - 1].t && Array.isArray(track[i]?.arc)) {
+        const ka = track[i], kb = track[i + 1];
+        const u = easeOf(ka.ease)((x - ka.t) / Math.max(1e-6, kb.t - ka.t));
+        return { base: sampleTrack(track, x), arcW: +(4 * u * (1 - u)).toFixed(6) };
+      }
+    }
+    return sampleTrack(track, x);
   };
   const keyedMoves = (control) => {
     for (const track of Object.values(control?.keys || {})) {
@@ -1379,7 +1631,11 @@ export function poseMayMove(pose, a, b, { speech = null } = {}) {
     for (const c of Array.isArray(L.constraints) ? L.constraints : []) {
       if (!c || c.on === false) continue;
       if (keyedMoves(c)) return true;
-      const refs = [c.target, c.pole, c.object, ...(Array.isArray(c.path) ? c.path : [])];
+      const trackRefs = [
+        ...(Array.isArray(c.keys?.target) ? c.keys.target.map((k) => k?.v) : []),
+        ...(Array.isArray(c.keys?.pole) ? c.keys.pole.map((k) => k?.v) : []),
+      ];
+      const refs = [c.target, c.pole, c.object, ...(Array.isArray(c.path) ? c.path : []), ...trackRefs];
       if (refs.some(externalRef)) return true;
     }
     for (const cr of Array.isArray(L.correctives) ? L.correctives : []) {

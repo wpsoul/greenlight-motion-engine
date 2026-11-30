@@ -9,6 +9,8 @@ import { ClipSource, TransitionType, TransitionEasing, currentEasing, currentEas
 import { BLEND_MODES } from "./clipShader";
 import { isPrimitiveKind, PRIMITIVE_DEFAULT_COLOR, PRIMITIVE_DEFAULT_TEXT } from "./model3dPresets";
 import { CAMERA_CHANNEL_KIND, CAMERA_KF_LABELS, CAMERA_MEDIA_TYPE, isCameraChannel, pinCameraChannelTop, sanitizeCameraPath } from "./projectCamera";
+import { sanitizeCameraVariants } from "./cameraTakes";
+import { sanitizeObjectTakes } from "./objectTakes";
 import { NULL_MEDIA_TYPE, NULL_CLIP_DURATION_SECONDS, NULL_DEFAULT_SIZE, NULL_SIZE_MIN, NULL_SIZE_MAX } from "./nullLayer";
 import { sanitizeShapePath, coerceShapePathValue, isStrokeShape, lineKfMeta, LINE_CAPS, LINE_JOINS, LINE_DASHES, LINE_DEFAULTS, LINE_KF_KEYS, SHAPE_PATH_KF_KEY, SHAPE_SIZE_KF_PROPS } from "./shapePath";
 import { sanitizeLineExtras, sanitizeLineStroke } from "./pathStroke";
@@ -49,6 +51,7 @@ import { MOTION_TRAIL_LAYER_EFFECT_ID, TRAIL_DEFAULTS, TRAIL_NUMBER_FIELDS, TRAI
 import { AUTOFILL_LAYER_EFFECT_ID, AF_DEFAULTS, AF_NUMBER_FIELDS, AF_ENUM_FIELDS, AF_COLOR_FIELDS, AF_GRADIENT_FIELDS, sanitizeAutoFillPoints, sanitizeAutoFillPoints3d } from "./autoFillLayer";
 import { RIG_LAYER_EFFECT_ID, RIG_DEFAULTS, RIG_NUMBER_FIELDS, RIG_ENUM_FIELDS, RIG_PIN_CHANNELS, RIG_KF_CHAN_META, sanitizeRigPins, sanitizeRigChains, parseRigKfKey } from "./rigDeform";
 import { LAYER_MASK_EFFECT_ID, MASK_DEFAULTS, MASK_NUMBER_FIELDS, MASK_ENUM_FIELDS, MASK_KF_CHAN_META, MASK_PATH_CHAN, sanitizeLayerMasks, parseMaskKfKey, coerceMaskPathValue } from "./layerMask";
+import { DEPTH_RELIGHT_LAYER_EFFECT_ID, sanitizeDepthRelight } from "./depthRelightLayer";
 import { REPETILE_LAYER_EFFECT_ID, REP_DEFAULTS, REP_NUMBER_FIELDS, REP_ENUM_FIELDS, REP_COLOR_FIELDS } from "./repetileLayer";
 import { REGION_DISTORT_LAYER_EFFECT_ID, DS_DEFAULTS, DS_NUMBER_FIELDS, DS_ENUM_FIELDS } from "./regionDistort";
 import { MOCKUP_FRAME_LAYER_EFFECT_ID, MF_DEFAULTS, MF_BOOL_KEYS, MF_NUMBER_FIELDS, MF_ENUM_FIELDS, MF_STRING_FIELDS, MF_DEVICES } from "./mockupFrame";
@@ -72,9 +75,11 @@ import { sanitizeColorTokens } from "../colorTokens";
 import { getTimelineLayout, getTimelineEndTime, sanitizeSpeedPoints } from "./speedUtils";
 import { sanitizePhotoSlot, sanitizePhotoSlotSettings } from "./photoSlots";
 import { sanitizeRenderProfile } from "./renderProfile";
+import { sanitizeWorldPreview } from "./worldPreviewSetting.js";
 import { SPEED_KF_KEY, SPEED_KF_PROP, deriveSpeedPoints } from "./speedKeyframes";
 import { sanitizeParentingField, repairParentingReferences } from "./keyframeParenting";
 import { sanitizeTrackMatteField, repairTrackMatteReferences } from "./trackMatte";
+import { sanitizeCaptureLay } from "./captureLay.js";
 import { sanitizeMotionTracks, sanitizeMotionFollow } from "./motionTracking";
 import { sanitizeColorCorrection, ccIsModified, parseCcKfKey, ccKfFieldMeta } from "./colorCorrection";
 import { sanitizeVideoStabilization } from "./videoStabilization";
@@ -1348,6 +1353,17 @@ export function sanitizeLayerEffectChain(list) {
         ...(masks.length ? { masks } : {}),
       });
       seen.add(raw.id);
+    } else if (raw.id === DEPTH_RELIGHT_LAYER_EFFECT_ID) {
+      // The lights ride top-level on the entry, like the masks above.
+      const { params, lights } = sanitizeDepthRelight(raw);
+      out.push({
+        id: DEPTH_RELIGHT_LAYER_EFFECT_ID,
+        eid: typeof raw.eid === 'string' && raw.eid ? raw.eid : makeEid(),
+        enabled: raw.enabled !== false,
+        params,
+        lights,
+      });
+      seen.add(raw.id);
     }
   }
   return out;
@@ -1527,6 +1543,9 @@ function sanitizeScreenLive(s) {
     // sends the picture through the Scene's exposure, curve and glow, as before 16.6.69 (world3d/render/screenLayer.js)
     ...(Number.isFinite(s?.brightness) ? { brightness: sanitizeNumber(s.brightness, 1, { min: 0, max: 4 }) } : {}),
     ...(s?.filmed === true ? { filmed: true } : {}),
+    // (screen2) in a 3D Scene, the soft halo a camera's lens lays round the bright screen, the page itself unchanged (0 none, the default;
+    // 0.3-0.5 a clearly visible night halo, 1 a photo of a bright monitor in a dark room; world3d/render/screenGlow.js)
+    ...(Number.isFinite(s?.glow) ? { glow: sanitizeNumber(s.glow, 0, { min: 0, max: 2 }) } : {}),
     ...(res ? { resolution: res } : {}),
   };
 }
@@ -2072,6 +2091,8 @@ export function sanitizeTimelineItem(item) {
       ? { gifLoopMode: item.gifLoopMode } : {}),
     ...(Number.isFinite(Number(item.gifSpeed)) && Number(item.gifSpeed) !== GIF_SPEED_DEFAULT
       ? { gifSpeed: sanitizeNumber(item.gifSpeed, GIF_SPEED_DEFAULT, { min: GIF_SPEED_MIN, max: GIF_SPEED_MAX }) } : {}),
+    // A video that loops past its media's end (videoLoop.js). Only when on: every other item keeps its saved shape.
+    ...(item.videoLoop === true ? { videoLoop: true } : {}),
     propertyKeyframes: sanitizedPropertyKeyframes,
     // Track expressions (ƒx). Sanitized against the just-cleaned tracks, so a
     // config whose track was deleted dies here like orphaned effect tracks do;
@@ -2091,7 +2112,7 @@ export function sanitizeTimelineItem(item) {
       camX: sanitizeNumber(item.camX, 0, { min: -200, max: 200 }),
       camY: sanitizeNumber(item.camY, 0, { min: -200, max: 200 }),
       camRoll: sanitizeNumber(item.camRoll, 0, { min: -180, max: 180 }),
-      camDolly: sanitizeNumber(item.camDolly, 0, { min: -3000, max: 3000 }),
+      camDolly: sanitizeNumber(item.camDolly, 0),
       camTiltX: sanitizeNumber(item.camTiltX, 0),
       camTiltY: sanitizeNumber(item.camTiltY, 0),
       camDofEnabled: item.camDofEnabled === true || Number(item.camDofEnabled) >= 0.5,
@@ -2109,6 +2130,11 @@ export function sanitizeTimelineItem(item) {
       camPathOffsetZ: sanitizeNumber(item.camPathOffsetZ, 0, { min: -10000, max: 10000 }),
       camFollowTarget: sanitizeNumber(item.camFollowTarget, 1, { min: 1 }),
     } : {}),
+    // (lensshift) The lens shift (% of the frame), only on a camera that has one: an item without it stays exactly as it was.
+    ...(hasCameraFields && Number.isFinite(Number(item.camShiftX)) && Number(item.camShiftX) !== 0
+      ? { camShiftX: sanitizeNumber(item.camShiftX, 0, { min: -200, max: 200 }) } : {}),
+    ...(hasCameraFields && Number.isFinite(Number(item.camShiftY)) && Number(item.camShiftY) !== 0
+      ? { camShiftY: sanitizeNumber(item.camShiftY, 0, { min: -200, max: 200 }) } : {}),
     // (vfx) A solved wide lens's one radial term (vfxCamera.js), only on a camera that has one. Not with the base values above: a solved
     // camera carries its pose as tracks alone, and those fields are written only when an item has one of them.
     ...(Number.isFinite(Number(item.camLensK1)) && Number(item.camLensK1) !== 0
@@ -2443,8 +2469,21 @@ export function sanitizeTimelineItem(item) {
     ...(sanitizeTextInWorld(item.inWorld) ? { inWorld: sanitizeTextInWorld(item.inWorld) } : {}),
     // (animtools) the 3D Scene object a layer standing in the world (3D Text, flat text, a picture card) rides: its id. Only stored when set.
     ...(typeof item.worldParent === 'string' && item.worldParent.trim() ? { worldParent: item.worldParent.trim().slice(0, 200) } : {}),
+    // A layer laid into a GreenLight Capture take (captureLay.js): on a surface or at a depth point, the frame it was laid from,
+    // its turn. Only stored when set.
+    ...(typeof item.captureFaceLock?.source === 'string' && Number.isSafeInteger(item.captureFaceLock.subject)
+      ? { captureFaceLock: { source: item.captureFaceLock.source, subject: item.captureFaceLock.subject,
+        ...(item.captureFaceLock.target === 'person' ? { target: 'person' } : {}),
+        ...(Number.isFinite(item.captureFaceLock.smooth) ? { smooth: Math.max(0, Math.min(1, item.captureFaceLock.smooth)) } : {}),
+        ...(Number.isFinite(item.captureFaceLock.headY) ? { headY: Math.max(5, Math.min(60, item.captureFaceLock.headY)) } : {}) } } : {}),
+    ...(sanitizeCaptureLay(item.captureLay) ? { captureLay: sanitizeCaptureLay(item.captureLay) } : {}),
     // Grid layers: the layout rule (mode, spacing, fit, orientation, reveal).
     ...sanitizeGridConfig(item),
+    // Sequence layers: Unbound (sequenceUnbound.js) — the nested layers are cut by this level's frame, not by the
+    // sequence's own. Only stored when on. Parent camera: a sequence with a camera of its own is filmed by this
+    // level's camera instead (set with unbound, by the same switch).
+    ...(item.unbound === true ? { unbound: true } : {}),
+    ...(item.parentCamera === true ? { parentCamera: true } : {}),
     // Particle Solver layers: seed, solver box, emitter, forces and look.
     ...sanitizeParticleSystemField(item),
     // Text shadow (text layers only): drawn on the text canvas via ctx.shadow*.
@@ -2556,6 +2595,23 @@ export function pinSingletonChannels(channels) {
   // Camera to the top FIRST, then the rig immediately under wherever it landed —
   // the rig's slot is defined relative to the camera, so the order here matters.
   // Then every Smart Zoom camera is stretched over its recording's pieces, so it follows the recording's edits.
+  // A face crop reframes the composited AR shot, including newly added badges.
+  const crops = channels?.filter((ch) => ch.items?.length === 1 && ch.items[0].captureFaceLock);
+  if (crops?.length) {
+    const rest = channels.filter((ch) => !crops.includes(ch));
+    const linked = [];
+    for (const crop of crops) {
+      const item = crop.items[0];
+      const source = item.captureFaceLock.source;
+      const ch = rest.find((c) => c.items?.some((it) => it.id === source));
+      if (!ch) continue;
+      const i = ch.items.findIndex((it) => it.id === source);
+      const span = getTimelineLayout(ch.items, { unsnapped: ch.unsnapped })[i];
+      const start = span.startTime;
+      linked.push(start === item.freeStart ? crop : { ...crop, items: [{ ...item, freeStart: start }] });
+    }
+    channels = [...rest, ...linked];
+  }
   return syncSmartZoomCameraSpans(pinRigChannelUnderCamera(pinCameraChannelTop(channels), isCameraChannel));
 }
 
@@ -2566,6 +2622,10 @@ export const CHANNEL_KINDS = new Set(['voice', 'avatar', 'audio', CAMERA_CHANNEL
 
 export function sanitizeChannel(channel, clipIds) {
   if (!channel || typeof channel !== 'object') return null;
+  const items = sanitizeTimeline(Array.isArray(channel.items) ? channel.items : [], clipIds);
+  const cameraVariants = channel.kind === CAMERA_CHANNEL_KIND
+    ? sanitizeCameraVariants({ ...channel, items }, clipIds, sanitizeTimeline)
+    : {};
   return {
     id: typeof channel.id === 'string' && channel.id ? channel.id : createId(),
     name: typeof channel.name === 'string' && channel.name ? channel.name : 'Channel',
@@ -2579,7 +2639,8 @@ export function sanitizeChannel(channel, clipIds) {
     // set does not fail loudly — the channel simply comes back generic, which is how
     // a rig channel used to reload as a plain "C3 / video" row.
     ...(CHANNEL_KINDS.has(channel.kind) ? { kind: channel.kind } : {}),
-    items: sanitizeTimeline(Array.isArray(channel.items) ? channel.items : [], clipIds),
+    ...cameraVariants,
+    items,
   };
 }
 
@@ -2854,6 +2915,8 @@ export function normalizeEditorState(rawState) {
     photoSlotSettings: sanitizePhotoSlotSettings(parsedState.photoSlotSettings),
     // The export settings a render of this project last started with (renderProfile.js); null when it was never rendered so.
     renderProfile: sanitizeRenderProfile(parsedState.renderProfile),
+    // The player bar's Draft 3D type and Final 3D quality (worldPreviewSetting.js); null while both are at their defaults.
+    worldPreview: sanitizeWorldPreview(parsedState.worldPreview),
     // A bare colour string (agents/API callers write `"background": "#3366cc"`)
     // is coerced to a solid config instead of being silently dropped — dropping
     // it renders a black stage with no error anywhere.
@@ -2866,6 +2929,8 @@ export function normalizeEditorState(rawState) {
     markers: sanitizeMarkers(parsedState.markers),
     layerMarkers: sanitizeLayerMarkers(parsedState.layerMarkers, activeChannels),
     takeCuts: sanitizeTakeCuts(parsedState.takeCuts),
+    // Object Takes (objectTakes.js): variants that override fields of timeline items; the items hold the active one.
+    objectTakes: sanitizeObjectTakes(parsedState.objectTakes),
   };
 }
 
@@ -2889,5 +2954,6 @@ export function createEmptyEditorState() {
     aiFillZones: [],
     markers: [],
     takeCuts: [],
+    objectTakes: [],
   };
 }

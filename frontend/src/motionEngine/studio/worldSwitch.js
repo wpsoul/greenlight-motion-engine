@@ -15,12 +15,26 @@ import { traceProgressText } from '../worldMode.js';
 
 // what the switch kept per film before it was the preview's own (storeKey + '-3d'): never read again, removed when the film opens
 const OLD_KEY = (storeKey) => `${storeKey || 'glm-studio'}-3d`;
+const DRAFT_MODES = [
+  { id: 'standard', label: 'Standard', desc: 'Full lighting & reflections' },
+  { id: 'flat', label: 'Flat', desc: 'Albedo only, fast for mobile' },
+  { id: 'clay', label: 'Clay', desc: 'Untextured clay, lightest' },
+];
 
 export function install() {
   const $ = (s) => document.querySelector(s);
   const api = () => window.GreenLightMotion?.page;
-  let box = null, btn = null, label = null, status = null, badge = null, mode = null, own = null, loading = null, ticking = false, timer = 0;
+  let box = null, btn = null, label = null, draftBtn = null, draftLabel = null, draftPop = null, status = null, badge = null;
+  let mode = null, draftMode = 'standard', draftOpen = false, own = null, loading = null, unwatchDraft = null, ticking = false, timer = 0;
   const shown = {};   // what the DOM says now: written only when it changes
+
+  function closeDraftPop() {
+    if (!draftOpen) return;
+    draftOpen = false;
+    if (draftPop) draftPop.hidden = true;
+    if (draftBtn) draftBtn.setAttribute('aria-expanded', 'false');
+  }
+  const onAway = (e) => { if (draftOpen && box && !box.contains(e.target)) closeDraftPop(); };
 
   function build() {
     box = document.createElement('span'); box.className = 'rv-w3d'; box.dataset.w3dSwitch = '';
@@ -29,8 +43,27 @@ export function install() {
     btn.title = 'Draft 3D is the fast preview. Final 3D path traces this frame on pause, the way the render will look.';
     btn.innerHTML = '<i aria-hidden="true"></i>';
     label = document.createElement('span'); btn.append(label);
-    btn.onclick = (e) => { e.stopPropagation(); choose(mode === 'final' ? 'draft' : 'final'); };
-    box.append(status, btn);
+    btn.onclick = (e) => { e.stopPropagation(); closeDraftPop(); choose(mode === 'final' ? 'draft' : 'final'); };
+    draftBtn = document.createElement('button'); draftBtn.type = 'button'; draftBtn.className = 'rv-w3d-toggle rv-w3d-draft'; draftBtn.dataset.w3d = 'draft-mode';
+    draftBtn.setAttribute('aria-expanded', 'false');
+    draftBtn.title = 'Draft 3D preview mode';
+    draftLabel = document.createElement('span');
+    const caret = document.createElement('span'); caret.className = 'rv-w3d-caret'; caret.setAttribute('aria-hidden', 'true'); caret.textContent = '▾';
+    draftBtn.append(draftLabel, caret);
+    draftBtn.onclick = (e) => {
+      e.stopPropagation();
+      draftOpen = !draftOpen;
+      if (draftPop) draftPop.hidden = !draftOpen;
+      draftBtn.setAttribute('aria-expanded', String(draftOpen));
+    };
+    draftPop = document.createElement('div'); draftPop.className = 'rv-w3d-pop'; draftPop.setAttribute('role', 'dialog'); draftPop.setAttribute('aria-label', 'Draft 3D preview mode'); draftPop.hidden = true;
+    for (const m of DRAFT_MODES) {
+      const opt = document.createElement('button'); opt.type = 'button'; opt.className = 'rv-w3d-opt'; opt.dataset.w3dDraft = m.id;
+      opt.innerHTML = `<span class="rv-w3d-opt-h"><i aria-hidden="true"></i><span>${m.label}</span></span><span class="rv-w3d-opt-d">${m.desc}</span>`;
+      opt.onclick = (e) => { e.stopPropagation(); chooseDraft(m.id); closeDraftPop(); };
+      draftPop.append(opt);
+    }
+    box.append(status, btn, draftBtn, draftPop);
     badge = document.createElement('div'); badge.className = 'rv-w3d-load'; badge.setAttribute('role', 'status'); badge.hidden = true;
     badge.innerHTML = '<div class="rv-w3d-load-meta"><span>Starting Final 3D</span><span class="rv-w3d-load-step">Preparing the path tracer</span></div><div class="rv-w3d-load-bar"><i></i></div>';
   }
@@ -56,8 +89,17 @@ export function install() {
       btn.setAttribute('aria-pressed', String(on));
       btn.classList.toggle('on', on);
       label.textContent = on ? 'Final 3D' : 'Draft 3D';
+      if (draftBtn) draftBtn.hidden = on;
+      if (on) closeDraftPop();
     }
-    if (shown.busy !== busy) { shown.busy = busy; btn.disabled = busy; }   // an MP4 under way traces its own frames meanwhile
+    if (shown.draft !== draftMode) {
+      shown.draft = draftMode;
+      const info = DRAFT_MODES.find((m) => m.id === draftMode) || DRAFT_MODES[0];
+      if (draftLabel) draftLabel.textContent = info.label;
+      if (draftBtn) draftBtn.title = `Draft 3D mode: ${info.label} — ${info.desc}`;
+      draftPop?.querySelectorAll('[data-w3d-draft]').forEach((el) => el.classList.toggle('on', el.dataset.w3dDraft === draftMode));
+    }
+    if (shown.busy !== busy) { shown.busy = busy; btn.disabled = busy; if (draftBtn) draftBtn.disabled = busy; }   // an MP4 under way traces its own frames meanwhile
   }
   function choose(m) {
     const w = api()?.world3d;
@@ -66,6 +108,13 @@ export function install() {
     w.setPreview(m);
     if (m === 'draft' && status) { status.textContent = ''; status.dataset.done = '0'; }   // the trace's words go at once
     render(); tick();
+  }
+  function chooseDraft(d) {
+    const w = api()?.world3d;
+    if (!w?.has || w.rendering?.() || d === draftMode) return;
+    draftMode = d;
+    w.setDraftMode?.(d);
+    render();
   }
   // the trace's samples beside the toggle while it traces on pause (the app's player bar; shortened where the bar is short), the start
   // badge over the picture
@@ -96,17 +145,22 @@ export function install() {
     own = w?.has ? w.own : null;
     document.body.classList.toggle('rv-w3d-on', !!own);   // the chat layout's play row on a phone makes room for it (chat.css)
     if (!own) {
+      closeDraftPop();
       box?.remove(); badge?.remove();
-      clearInterval(timer); timer = 0; window.removeEventListener('resize', onResize);
+      unwatchDraft?.(); unwatchDraft = null;
+      clearInterval(timer); timer = 0; window.removeEventListener('resize', onResize); window.removeEventListener('pointerdown', onAway);
       return;
     }
     if (!box) build();
     mode = mode || 'draft';
     w.setPreview(mode);
+    if (w.draftMode) draftMode = w.draftMode;
+    unwatchDraft?.();
+    unwatchDraft = w.watchDraftMode ? w.watchDraftMode((d) => { draftMode = d || 'standard'; render(); }) : null;
     try { localStorage.removeItem(OLD_KEY(window.RV?.storeKey || window.RV_CONFIG?.storeKey)); } catch { /* a private window */ }
     if (!loading) { loading = { stage: null }; w.watchLoad((l) => { loading = l || { stage: null }; tick(); }); }
-    if (!timer) { timer = setInterval(tick, 400); window.addEventListener('resize', onResize); }
-    shown.on = shown.busy = undefined;
+    if (!timer) { timer = setInterval(tick, 400); window.addEventListener('resize', onResize); window.addEventListener('pointerdown', onAway); }
+    shown.on = shown.busy = shown.draft = undefined;
     place(); render(); tick();
   }
   window.addEventListener('rv:remount', () => setTimeout(attach, 0));

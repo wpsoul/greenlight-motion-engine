@@ -24,11 +24,13 @@ import { isDrosteEnabled } from '../drosteLayer';
 import { isFresnelRimEnabled } from '../fresnelRimLayer';
 import { isGlassLayer } from '../glassEffect';
 import { getItemKeyframeValues, itemHasKeyframes } from '../gsapTransitions';
+import { applyParenting, localPrs, progressAt } from '../keyframeParenting';
 import { isLayerMaskEnabled } from '../layerMask';
 import { isMeshWarpEnabled } from '../meshWarp';
 import { isMockupFrameActive } from '../mockupFrame';
 import { withFlatEffects } from '../model3dFxCatalog';
 import { isMotionBlurEnabled } from '../motionBlurLayer';
+import { applyMotionFollowToPrs } from '../motionTracking';
 import { isMotionTrailEnabled } from '../motionTrailLayer';
 import { isPryzmEnabled } from '../pryzmLayer';
 import { isRegionDistortEnabled } from '../regionDistort';
@@ -37,12 +39,15 @@ import { isRigEnabled } from '../rigDeform';
 import { isRunningGlowEnabled } from '../runningGlow';
 import { getCameraCoCRadius, getCameraDofSettings, resolveCameraPose } from '../projectCamera';
 import { isCameraBaked3dPlate } from '../rig3d';
+import { UnboundCamera, isUnboundSequence, poseUnboundCamera } from '../sequenceUnbound';
 import { getTrackMatte } from '../trackMatte';
+import { layerPlane, layerSortDepth } from '../compositeSortDepth';
 import { isGridClip, SEQUENCE_MAX_DEPTH } from '../types';
 import { selectedBackend } from '../videoRenderer';
 import { cameraForChannel, syncPosedCamera } from './camera';
 import { drawPicturePlate } from './canvasHelpers';
-import { ensureSequenceState as ensureSequenceStateInEngine } from './channelStates';
+import { aimChannelStack, ensureSequenceState as ensureSequenceStateInEngine } from './channelStates';
+import { releaseSequenceBehindDepth, renderSequenceBehindDepth, wantsSequenceBehindDepth } from './behindDepthPass';
 import { applyAdjustmentMask as applyAdjustmentMaskInEngine, applyShaderBlend as applyShaderBlendInEngine } from './compositeOps';
 import { runEffectChain as runEffectChainInEngine, runLayerOverlayEffects as runLayerOverlayEffectsInEngine } from './effectChain';
 import { buildGridCellPoses as buildGridCellPosesInEngine, seatMockupLayer as seatMockupLayerInEngine, updateGridGuide as updateGridGuideInEngine } from './gridMockup';
@@ -70,6 +75,47 @@ const SEQ_GEOMETRY_STAGES = [
   ['repetile', isRepetileEnabled],
 ];
 
+// (enginefix) What a sequence's inner layers are ordered by: the PLANE they lie on, by the top level's two rules for it
+// (adjustmentComposite.js depthOfChannel, compositeSortDepth.js): a flat layer sorts by where the camera's axis crosses
+// its plane (layerSortDepth), and layers lying on one turned plane sort as one and keep their channel order (layerPlane →
+// tieCoplanar). It used the depth of each layer's CENTRE: under a tilted sequence camera, or with the layers on a turned
+// plane, coplanar layers re-sorted by where their centres sat, and a plate painted over the words lying on it. Flat
+// layers under an untilted camera: the plane's depth IS the centre's, the order is unchanged.
+// Not taken over from the top level: its plane test for cards turned against each other (orderByPlanes). The built-in
+// templates ported from MotionFast inside sequences were matched against the centre order of turned cards that do not
+// share a plane (3D Grid Reveal 0.1–0.9 mean off MotionFast, up to 24 with that test; Sliced Rolling Text 1.5–2.2 → 5.7).
+// A grid keeps its cells' centre order (its layout places them).
+function innerMeshOf(st, ch) {
+  const cs = st.channelStates.get(ch.id);
+  const mesh = cs?.currMesh?.visible ? cs.currMesh : cs?.prevMesh;
+  return mesh?.visible ? mesh : null;
+}
+function innerPlaneOf(st, ch) {
+  if (st.channelStates.get(ch.id)?.group?.visible === false) return null;
+  const mesh = innerMeshOf(st, ch);
+  return mesh ? layerPlane(mesh) : null;
+}
+
+// The plain path (one render of the sequence's scene) leaves the order to three's transparent sort, by centre depth. As
+// at the top level's direct pass: once a layer lies on a turned plane, the composite order goes into the groups'
+// renderOrder (reset when none is left); a stack of flat layers keeps three's own sort, untouched.
+function orderPlainSequence(st, seqChannels, cam) {
+  const stack = getChannelsBottomToTop(seqChannels).filter((c) => st.channelStates.has(c.id));
+  if (stack.some((c) => innerPlaneOf(st, c))) {
+    cam.updateMatrixWorld();
+    const depthOf = (ch) => {
+      const mesh = innerMeshOf(st, ch);
+      return mesh ? layerSortDepth(mesh, cam) : 0;
+    };
+    orderChannelsForComposite(stack, new Map(), depthOf, (ch) => innerPlaneOf(st, ch))
+      .forEach((c, k) => { st.channelStates.get(c.id).group.renderOrder = k + 1; });
+    st.planeOrderApplied = true;
+  } else if (st.planeOrderApplied) {
+    for (const cs of st.channelStates.values()) cs.group.renderOrder = 0;
+    st.planeOrderApplied = false;
+  }
+}
+
 export function compositeSequenceStack(engine, env, st, seqChannels, localTime, cellPose = null, innerCamera = null, innerPosed = null) {
   const renderer = engine.renderer;
   // The container's own camera — widened when a grid overscans, so every pass
@@ -81,7 +127,14 @@ export function compositeSequenceStack(engine, env, st, seqChannels, localTime, 
   // (cameraForChannel), the same depth sort with locked channels as barriers, and
   // its depth of field per layer. Without one, `camFor` is the container camera.
   const posedInner = innerPosed?.camera || null;
-  const camFor = (ch) => (posedInner ? cameraForChannel(ch, posedInner, camera) : camera);
+  // In an unbound level (renderSequenceFrame) a nested container — a real-3D grid, another unbound sequence — was filmed
+  // through this level's camera already and its plate is screen-aligned: the neutral lens draws it, as at the top level
+  // (adjustmentComposite.js cameraForCompositePlate). One such plate takes the whole level through this compositor.
+  const foldedLevel = st.unboundLive === true && camera !== engine.camera;
+  const foldedPlate = (ch) => foldedLevel && !!innerMeshOf(st, ch)?.userData?.gridWorldPos;
+  let hasFoldedPlate = false;
+  const levelCamFor = (ch) => (posedInner ? cameraForChannel(ch, posedInner, camera) : camera);
+  const camFor = (ch) => (foldedPlate(ch) ? engine.camera : levelCamFor(ch));
   const innerDof = innerPosed?.pose ? getCameraDofSettings(innerPosed.pose, camera.position.z) : null;
   const dofScene = engine.cameraDofScene;
   const dofMaterial = engine.cameraDofMaterial;
@@ -149,6 +202,7 @@ export function compositeSequenceStack(engine, env, st, seqChannels, localTime, 
       adjustments.push({ channelId: ch.id, item, entry: layout[ai], kind: 'mask' });
     } else {
       seqLayerItems.set(ch.id, item);
+      if (foldedLevel && !hasFoldedPlate && foldedPlate(ch)) hasFoldedPlate = true;
       if (isShaderBlendMode(item?.blendMode)) seqShaderBlend.set(ch.id, item.blendMode);
       if (!engine.preTransitionFxItemIds.has(item.id) && !isCameraBaked3dPlate(clip, item)) {
         const mt = clip?.mediaType;
@@ -262,7 +316,7 @@ export function compositeSequenceStack(engine, env, st, seqChannels, localTime, 
     && seqLayerMask.size === 0 && seqBackdrop.size === 0 && seqGlass.size === 0 && seqShaderBlend.size === 0
     && seqDepthStack.size === 0 && seqUpright.size === 0 && seqGlowFx.size === 0 && seqTrail.size === 0
     && seqMotionBlur.size === 0 && seqChromaKey.size === 0 && seqAutoFill.size === 0 && seqRig.size === 0
-    && seqGeometry.size === 0 && !posedInner) return false;
+    && seqGeometry.size === 0 && !posedInner && !hasFoldedPlate) return false;
   const chById = new Map(stackChannels.map((c) => [c.id, c]));
 
   const { w: W, h: H } = engine.videoSize;
@@ -371,16 +425,29 @@ export function compositeSequenceStack(engine, env, st, seqChannels, localTime, 
   // otherwise Z would mean one thing outside a sequence and another inside it. Depth
   // is measured through the camera that films the channel (its own camera, when the
   // sequence has one; camera-locked channels are barriers in the order either way).
+  // (enginefix) By the plane a layer lies on, as at the top level (innerMeshOf above); a grid's cells by their centres.
   const seqDepthOf = (ch) => {
-    const cs = st.channelStates.get(ch.id);
-    const mesh = cs?.currMesh?.visible ? cs.currMesh : cs?.prevMesh;
-    if (!mesh?.visible) return 0;
+    const mesh = innerMeshOf(st, ch);
+    if (!mesh) return 0;
+    // An unbound sequence's plate, and any screen-aligned plate in an unbound level, sorts by where its content really
+    // stands, through the camera that films this level (the top level's rule: adjustmentComposite.js depthOfChannel).
+    const gp = mesh.userData?.gridWorldPos;
+    if (gp && (foldedLevel || mesh.userData.unboundPlate)) {
+      const levelCam = levelCamFor(ch);
+      levelCam.updateMatrixWorld();
+      return -_dofView.set(gp.x, gp.y, gp.z).applyMatrix4(levelCam.matrixWorldInverse).z;
+    }
     const cam = camFor(ch);
+    if (!cellPose) return layerSortDepth(mesh, cam);
     mesh.updateWorldMatrix(true, false);
     cam.updateMatrixWorld();
     return -_dofView.copy(mesh.getWorldPosition(_dofWorld)).applyMatrix4(cam.matrixWorldInverse).z;
   };
-  for (const ch of orderChannelsForComposite(stackChannels, adjById, seqDepthOf)) {
+  const seqOrder = cellPose
+    ? orderChannelsForComposite(stackChannels, adjById, seqDepthOf)
+    : orderChannelsForComposite(stackChannels, adjById, seqDepthOf, (ch) => innerPlaneOf(st, ch), null, null, null, null,
+      st.stackEye || null);
+  for (const ch of seqOrder) {
     const cs = st.channelStates.get(ch.id);
     if (!cs) continue;
     // A consumed matte source never draws itself — its pixels only feed the
@@ -763,6 +830,9 @@ export function compositeSequenceStack(engine, env, st, seqChannels, localTime, 
   return true;
 }
 
+const _containerEye = new THREE.Vector3();
+const _seqPosedEye = new THREE.Vector3();
+
 export function renderSequenceFrame(engine, env, seqClip, item, localTime, depth, rateScale, absoluteTime = 0, levelParentIndex = null, parentXform = null, cameraPose = null, baseCamera = null, scopeKey = null) {
   if (depth > SEQUENCE_MAX_DEPTH || !seqClip?.sequence) return null;
   const renderer = engine.renderer;
@@ -794,16 +864,41 @@ export function renderSequenceFrame(engine, env, seqClip, item, localTime, depth
     wide.position.copy(grid.innerCam.position);
     wide.quaternion.copy(grid.innerCam.quaternion);
     wide.scale.copy(grid.innerCam.scale);
+    // (lensshift) the filming camera's lens shift (its view offset) films the grid's cells too
+    const baseView = (baseCamera || camera).view;
+    if (baseView?.enabled) wide.setViewOffset(baseView.fullWidth, baseView.fullHeight, baseView.offsetX, baseView.offsetY, baseView.width, baseView.height);
+    else if (wide.view?.enabled) wide.clearViewOffset();
     wide.updateProjectionMatrix();
     wide.updateMatrixWorld();
     innerCamera = wide;
   }
+  // An unbound sequence (sequenceUnbound.js): the camera that films the item's own level, moved into the sequence's
+  // space by the item's resolved transform — the one applyMeshTransform leaves off the plate (keys at the item's own
+  // progress, parenting, Motion Follow). The nested layers are then cut by the parent's frame only. Not as a grid's
+  // cell: the layout owns that plate's pose.
+  let unbound = false;
+  if (!grid && !parentXform?.cell && isUnboundSequence(seqClip, item)) {
+    const { w: vw, h: vh } = engine.videoSize;
+    const entry = levelParentIndex?.get?.(item.id) || null;
+    const kf = itemHasKeyframes(item) ? getItemKeyframeValues(item, entry ? progressAt(entry, absoluteTime) : 0) : null;
+    const local = localPrs(item, kf, vw, vh);
+    let prs = parentXform ? applyParenting(parentXform.prs, local, parentXform.type) : local;
+    const follow = resolveFollowInEngine(engine, levelParentIndex, item, absoluteTime);
+    if (follow) prs = applyMotionFollowToPrs(prs, follow, vw, vh);
+    if (!st.unboundCamera) st.unboundCamera = new UnboundCamera();
+    innerCamera = poseUnboundCamera(st.unboundCamera, baseCamera || camera, prs);
+    unbound = true;
+  }
+  // Read by compositeSequenceStack: a container nested in an unbound level is filmed through this level's camera,
+  // so its screen-aligned plate goes through the neutral lens there.
+  st.unboundLive = unbound;
   // The sequence's own camera: a camera clip on its inner camera channel films the
   // inner timeline (its move, its depth of field) the way the project camera films the
   // top level — so a sequence plays back, exports and prerenders the same. Grids keep
-  // their layout camera.
+  // their layout camera. An unbound sequence is filmed by the parent's camera only: it has
+  // none, or its item's Parent camera sets it aside (isUnboundSequence).
   let innerPosed = null;
-  if (!grid) {
+  if (!grid && !unbound) {
     const { w: vw, h: vh } = engine.videoSize;
     const innerPose = resolveCameraPose(seqClip.sequence.channels, st.clipsMap, (ch) => st.layouts.get(ch.id), localTime, { width: vw, height: vh });
     if (innerPose) {
@@ -811,6 +906,25 @@ export function renderSequenceFrame(engine, env, seqClip, item, localTime, depth
       syncPosedCamera(st.posedCamera, camera, innerPose, vw, vh);
       innerPosed = { camera: st.posedCamera, pose: innerPose };
     }
+  }
+  // (enginefix) Each inner channel's 0.1 px stack step centred on the eye of the camera that films it (channelStates.js
+  // aimChannelStack): the sequence's own camera for every channel it films, else the container's (a grid's wide camera).
+  // The neutral eye keeps the stack exactly as it was.
+  {
+    const containerEye = innerCamera.getWorldPosition(_containerEye);
+    const posedCam = innerPosed?.camera || null;
+    const posedEye = posedCam ? posedCam.getWorldPosition(_seqPosedEye) : null;
+    let aimedEye = null;
+    for (const ch of seqClip.sequence.channels) {
+      const cs = st.channelStates.get(ch.id);
+      if (!cs) continue;
+      // The camera a nested layer is really filmed by, for the size its text / shape / vector plate is rasterized at
+      // (layerMesh.js density probes). Null: the neutral camera, as ever.
+      cs.levelCamera = unbound ? innerCamera : null;
+      const eye = posedEye && cameraForChannel(ch, posedCam, innerCamera) === posedCam ? posedEye : containerEye;
+      if (aimChannelStack(cs, eye)) aimedEye = eye;
+    }
+    st.stackEye = aimedEye ? (st.stackEye || new THREE.Vector3()).copy(aimedEye) : null;
   }
   const ctx = {
     channelStates: st.channelStates,
@@ -821,6 +935,9 @@ export function renderSequenceFrame(engine, env, seqClip, item, localTime, depth
     rateScale,
     // Identifies this editing level for per-item runtimes (see resolveParticleTexture).
     scopeKey,
+    // Unbound only: the camera that films this level, which a container nested here (a real-3D grid, another unbound
+    // sequence) folds its own transform into in turn (channelRender.js resolveSequenceTexture).
+    levelCamera: unbound ? innerCamera : null,
     // Grid only. Present ⇒ this channel's item is a CELL: the layout supplies
     // its whole transform and its own stored PRS is ignored (never rewritten,
     // which is what makes Ungroup restore it for free).
@@ -835,10 +952,19 @@ export function renderSequenceFrame(engine, env, seqClip, item, localTime, depth
   // need the same multi-pass compositing the top level gets — a plain scene
   // render would draw the shape's fill instead of masking the layers below it.
   if (!compositeSequenceStack(engine, env, st, seqClip.sequence.channels, localTime, cellPose, innerCamera, innerPosed)) {
+    if (!cellPose) orderPlainSequence(st, seqClip.sequence.channels, innerCamera);
     renderer.setRenderTarget(st.rt);
     renderer.setClearColor(0x000000, 0); // transparent — composites like a layer with alpha
     renderer.clear(true, true, true);
     renderer.render(st.scene, innerCamera);
+  }
+  // (behind) A BEHIND matte with distances on this top-level Unbound sequence cuts it picture by picture: the nested layers'
+  // depth, through the camera that just filmed them (behindDepthPass.js) — the project's camera (an AR video's: the phone's), in
+  // whose distances the matte's object is measured; a camera-locked one is not. Nothing for any other sequence.
+  if (unbound && depth === 1 && baseCamera && baseCamera === engine.posedCamera && wantsSequenceBehindDepth(item, levelParentIndex)) {
+    renderSequenceBehindDepth(engine, st, seqClip.sequence.channels, localTime, innerCamera);
+  } else if (st.behindDepthRT) {
+    releaseSequenceBehindDepth(st);
   }
   renderer.setRenderTarget(prevTarget || null);
   renderer.autoClear = prevAutoClear;

@@ -168,8 +168,27 @@ export function usePreviewViewport(disabled = false) {
     };
     const onGestureEnd = (event) => event.preventDefault();
 
+    const touchPts = new Map();
+    let touchPinch = null;
     const onPointerDown = (event) => {
       if (disabledRef.current) return;
+      if (event.pointerType === 'touch') {
+        touchPts.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (touchPts.size === 2 && !event.target?.closest?.('.ve-cam-capture-overlay')) {
+          event.preventDefault();
+          const pts = Array.from(touchPts.values());
+          const mx = (pts[0].x + pts[1].x) / 2;
+          const my = (pts[0].y + pts[1].y) / 2;
+          const a = anchorOf({ clientX: mx, clientY: my });
+          touchPinch = {
+            dist0: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+            mid0: { x: mx, y: my, ax: a.ax, ay: a.ay },
+            base: { ...viewRef.current },
+          };
+          panRef.current = null;
+          return;
+        }
+      }
       if (!isPanStart(event)) return;
       event.preventDefault();
       panRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -177,6 +196,24 @@ export function usePreviewViewport(disabled = false) {
       node.classList.add('panning');
     };
     const onPointerMove = (event) => {
+      if (event.pointerType === 'touch' && touchPts.has(event.pointerId)) {
+        touchPts.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      }
+      if (touchPinch && touchPts.size >= 2) {
+        event.preventDefault();
+        const pts = Array.from(touchPts.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const mx = (pts[0].x + pts[1].x) / 2;
+        const my = (pts[0].y + pts[1].y) / 2;
+        const nextScale = clampScale(touchPinch.base.scale * (dist / touchPinch.dist0));
+        const ratio = nextScale / touchPinch.base.scale;
+        setView({
+          scale: nextScale,
+          x: touchPinch.mid0.ax - (touchPinch.mid0.ax - touchPinch.base.x) * ratio + (mx - touchPinch.mid0.x),
+          y: touchPinch.mid0.ay - (touchPinch.mid0.ay - touchPinch.base.y) * ratio + (my - touchPinch.mid0.y),
+        });
+        return;
+      }
       const pan = panRef.current;
       if (!pan || pan.id !== event.pointerId) return;
       const dx = event.clientX - pan.x;
@@ -186,6 +223,10 @@ export function usePreviewViewport(disabled = false) {
       setView((prev) => ({ ...prev, x: prev.x + dx, y: prev.y + dy }));
     };
     const endPan = (event) => {
+      if (event?.pointerType === 'touch') {
+        touchPts.delete(event.pointerId);
+        if (touchPts.size < 2) touchPinch = null;
+      }
       const pan = panRef.current;
       if (!pan || (event && pan.id !== event.pointerId)) return;
       panRef.current = null;

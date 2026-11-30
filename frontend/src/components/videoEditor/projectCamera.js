@@ -48,7 +48,8 @@ export const CAMERA_KF_PROPS = [
   { label: 'camX', displayLabel: 'Pan X', group: 'Motion', placeholder: '0', unit: '%', type: 'number', min: -200, max: 200, step: 0.5 },
   { label: 'camY', displayLabel: 'Pan Y', group: 'Motion', placeholder: '0', unit: '%', type: 'number', min: -200, max: 200, step: 0.5 },
   { label: 'camRoll', displayLabel: 'Roll', group: 'Motion', placeholder: '0', unit: 'deg', type: 'number', min: -180, max: 180, step: 0.5 },
-  { label: 'camDolly', displayLabel: 'Dolly', group: 'Motion', placeholder: '0', unit: 'px', type: 'number', min: -3000, max: 3000, step: 10 },
+  // No min/max on dolly: a pull-back or a push-in past the old ±3000 px is a valid shot; the evaluators hold any distance.
+  { label: 'camDolly', displayLabel: 'Dolly', group: 'Motion', placeholder: '0', unit: 'px', type: 'number', step: 10 },
   // No min/max on tilt: an orbit may go past 90° and all the way round; the evaluators hold any angle.
   { label: 'camTiltX', displayLabel: 'Tilt X', group: 'Motion', placeholder: '0', unit: 'deg', type: 'number', step: 0.5 },
   { label: 'camTiltY', displayLabel: 'Tilt Y', group: 'Motion', placeholder: '0', unit: 'deg', type: 'number', step: 0.5 },
@@ -83,6 +84,11 @@ export const CAMERA_KF_PROPS = [
   // an eased key from 1 to 2 pans the look-at across smoothly — that blend IS the
   // hand-off mechanism, not an interpolation artefact to be rounded away.
   { label: 'camFollowTarget', displayLabel: 'Follow Object', group: 'Motion', placeholder: '1', unit: '', type: 'number', min: 1, step: 1 },
+  // (lensshift) A lens shift: the picture slides across the frame with no change of perspective (an off-axis frustum, a
+  // view camera's rise and fall), in % of the frame's width / height, in Pan X / Pan Y's sense (+X: the picture slides left,
+  // +Y: up). Composes with every mode (a rig or a path does not drive it); camera-locked channels stay put.
+  { label: 'camShiftX', displayLabel: 'Lens Shift X', group: 'Motion', placeholder: '0', unit: '%', type: 'number', min: -200, max: 200, step: 0.5 },
+  { label: 'camShiftY', displayLabel: 'Lens Shift Y', group: 'Motion', placeholder: '0', unit: '%', type: 'number', min: -200, max: 200, step: 0.5 },
 ];
 
 export const CAMERA_PATH_OFFSETS = ['camPathOffsetX', 'camPathOffsetY', 'camPathOffsetZ'];
@@ -211,6 +217,8 @@ export const CAMERA_NEUTRAL = {
   camPathOffsetY: 0,
   camPathOffsetZ: 0,
   camFollowTarget: 1,
+  camShiftX: 0,
+  camShiftY: 0,
 };
 
 // ── Camera path ──
@@ -453,7 +461,35 @@ export function cameraProxyFromPose(pose, W, H, out = {}) {
   out.quaternion = invQuat;
   out.fov = 2 * Math.atan(Math.tan((CAMERA_FOV * D2R) * 0.5) / zoom) / D2R;
   out.distance = D;
+  // (lensshift) the lens shift, only when there is one (a proxy without it is the symmetric frustum it always was)
+  const shift = cameraLensShift(pose);
+  if (shift) out.shift = shift;
+  else if (out.shift) out.shift = null;
   return out;
+}
+
+/**
+ * (lensshift) A pose's lens shift as the world's camera takes it (world3d `camera.shift`, model3dLayer.js): [x, y] in shares
+ * of the frame, x sliding the frame right, y raising it; null when there is none. `camShiftX` / `camShiftY` are % of the
+ * frame in Pan X / Pan Y's sense (+X the picture slides left, +Y up: the frame slides right / down).
+ */
+export function cameraLensShift(pose) {
+  const x = Number(pose?.camShiftX), y = Number(pose?.camShiftY);
+  const sx = Number.isFinite(x) ? x / 100 : 0;
+  const sy = Number.isFinite(y) ? -y / 100 : 0;
+  return sx || sy ? [sx, sy] : null;
+}
+
+/**
+ * (lensshift) Put a lens shift on a perspective camera: an off-axis frustum (three's view offset over the whole frame,
+ * shifted by the shares), so the picture slides by shift·frame with no change of perspective. No shift clears an offset
+ * this set and otherwise touches nothing: a camera without one projects exactly as before. The caller updates the
+ * projection matrix after (setViewOffset / clearViewOffset do too).
+ */
+export function applyLensShift(cam, shift, W = 1, H = 1) {
+  if (!cam) return;
+  if (shift && (shift[0] || shift[1])) cam.setViewOffset(W, H, shift[0] * W, -shift[1] * H, W, H);
+  else if (cam.view?.enabled) cam.clearViewOffset();
 }
 
 // Scratch objects — this runs per corner, per layer, per pointer move.
@@ -493,6 +529,9 @@ export function projectFramePoint(pose, W, H, fx, fy, z = 0) {
   const sx = (_pfVec.x * focal) / -_pfVec.z;
   const sy = (_pfVec.y * focal) / -_pfVec.z;
   if (!Number.isFinite(sx) || !Number.isFinite(sy)) return null;
+  // (lensshift) the frame slid by the lens shift: the picture moves the other way
+  const shift = proxy.shift;
+  if (shift) return { x: width / 2 + sx - shift[0] * width, y: height / 2 - sy + shift[1] * height };
   return { x: width / 2 + sx, y: height / 2 - sy };
 }
 

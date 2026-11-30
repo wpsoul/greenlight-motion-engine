@@ -42,6 +42,7 @@ import { RIG_MEDIA_TYPE, resolveRigAt, rigUsesWorld } from './rig3d';
 import { isText3dLayer } from './text3d';
 import { textKeepsOwnPass } from './world3dLayer';
 import { isNullClip, nullLayerSize } from './nullLayer';
+import { isUnboundSequence } from './sequenceUnbound';
 import { flattenRotoNodes, smoothRotoNodes } from './rotoRegion';
 import {
   showPointLoupe, hidePointLoupe, disposePointLoupe, queuePointLoupe, usePointLoupeCommit, nextPenCurve,
@@ -117,7 +118,9 @@ function resizeCursor(dx, dy) {
 // never re-triggers the selection memos.
 const NO_EXTRAS = [];
 // 'html' plays its bake exactly like a video (htmlClips.js), so it gets the same frame-sized box.
-const SUPPORTED = new Set(['text', 'image', 'video', 'motion', 'shape', 'model3d', 'html']);
+// A sequence and a Take draw on a plate the size of the frame too: selected, moved, scaled and turned in the preview
+// like a video. (A grid is not here: its picture is its layout, not a box.)
+const SUPPORTED = new Set(['text', 'image', 'video', 'motion', 'shape', 'model3d', 'html', 'sequence', 'take']);
 // Slack around the selection box for the corner handles and the rotation stem,
 // as a fraction of the frame width.
 const GIZMO_MARGIN_FRAC = 0.08;
@@ -228,7 +231,13 @@ function shapeSize(item, frameWidth, frameHeight) {
 // `shownNullId`: a null layer is listed only while the preview is drawing it —
 // when it is the selected layer (nullLayer.js). An unselected null is invisible,
 // so it must not catch clicks meant for the layers under it.
-export function activeLayers(channels, clipsMap, time, width, height, fps = 30, { includeAdjustment = false, shownNullId = null } = {}) {
+//
+// `plateGeometry`: the box the renderer DRAWS the layer on, where that is not the item's own box. Asked for by the
+// sibling overlays (masks, pins, fill points, warps), which map their points onto the plate as the renderer does. An
+// unbound sequence (sequenceUnbound.js) is the one such layer: its transform went into the camera that films its nested
+// layers, and its plate stands at frame identity under the neutral lens. The gizmo keeps the item's own box, which is
+// what a drag moves.
+export function activeLayers(channels, clipsMap, time, width, height, fps = 30, { includeAdjustment = false, shownNullId = null, plateGeometry = false } = {}) {
   const layers = [];
   // Layouts up front so the parenting index can be built over the whole level —
   // a parent may live on any channel, above or below the child.
@@ -266,6 +275,17 @@ export function activeLayers(channels, clipsMap, time, width, height, fps = 30, 
       const keyProps = getItemKeyframeValues(item, progress);
       const pct = progress * 100;
       const keyTolerancePct = 50 / Math.max(span.duration * (fps || 30), 1); // half of one project frame
+      if (plateGeometry && isUnboundSequence(clip, item)) {
+        layers.push({
+          item, clip, channelId: channel.id, channelIndex,
+          cameraLocked: true,
+          startTime: span.startTime, duration: span.duration,
+          cx: width / 2, cy: height / 2, box: null, pz: 0,
+          width, height, zoom: 1, rotation: 0, baseZoom, baseRotation, shapeBase: null,
+          pct, keyTolerancePct, parentPrs: null, parentType: null,
+        });
+        return;
+      }
       // Selection geometry has to match what the renderer actually drew, so it goes
       // through the same PRS evaluator (Player.jsx's applyMeshTransform does too).
       // Unparented layers resolve to exactly the old arithmetic.
@@ -481,8 +501,9 @@ export function cameraAffine(pose, W, H) {
   const n = (v) => (Number.isFinite(v) ? v : 0);
   const zoom = pose && Number.isFinite(pose.camZoom) && pose.camZoom > 0 ? pose.camZoom : 1;
   const roll = pose ? n(pose.camRoll) : 0;
-  const tx = pose ? -(n(pose.camX) / 100) * W : 0;
-  const ty = pose ? -(n(pose.camY) / 100) * H : 0;
+  // (lensshift) a lens shift slides the drawn picture as a pan does at the comp plane (and at every depth)
+  const tx = pose ? -((n(pose.camX) + n(pose.camShiftX)) / 100) * W : 0;
+  const ty = pose ? -((n(pose.camY) + n(pose.camShiftY)) / 100) * H : 0;
   const perspective = !!pose && (Math.abs(n(pose.camDolly)) > 1e-4 || Math.abs(n(pose.camTiltX)) > 1e-4 || Math.abs(n(pose.camTiltY)) > 1e-4);
   const identity = !pose || (Math.abs(zoom - 1) < 1e-4 && Math.abs(roll) < 1e-4 && Math.abs(tx) < 1e-4 && Math.abs(ty) < 1e-4);
   const r = (roll * Math.PI) / 180;

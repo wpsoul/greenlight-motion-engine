@@ -402,6 +402,26 @@ function canEncodeDirectly(source, w, h) {
     || typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement;
 }
 
+// (away) "Only when I'm away" (backend render_away.py): the headless render driver sets window.__videoRenderHold while the person is
+// at the computer. The frame loop checks it before each frame — the frame being drawn always finishes — and then draws nothing at all
+// (no seek, no GPU work, no encode) until the hold is lifted, looking again every 250 ms; window.__videoRenderHeld tells the driver it
+// is holding. Nothing else ever sets the flag, so the editor's own exports never wait. An abort ends the hold at once.
+export const RENDER_HOLD_POLL_MS = 250;
+export function renderHoldAsked() {
+  return typeof globalThis !== 'undefined' && globalThis.__videoRenderHold === true;
+}
+export async function holdBetweenFrames(signal, pollMs = RENDER_HOLD_POLL_MS) {
+  const g = globalThis;
+  g.__videoRenderHeld = true;
+  try {
+    while (g.__videoRenderHold === true && !signal?.aborted) {
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+  } finally {
+    g.__videoRenderHeld = false;
+  }
+}
+
 async function canvasToPngBytes(cv) {
   const blob = typeof cv.convertToBlob === 'function'
     ? await cv.convertToBlob({ type: 'image/png' })
@@ -422,7 +442,7 @@ async function canvasToPngBytes(cv) {
  * @param {number} opts.fps - frames per second (default 30)
  * @param {number} opts.width - output width
  * @param {number} opts.height - output height
- * @param {'mp4'|'webm'|'webm-alpha'|'mov-prores4444'} opts.format - output format (the alpha ones only in frames mode)
+ * @param {'mp4'|'webm'|'webm-alpha'|'mov-prores4444'|'png-sequence'} opts.format - output format (the alpha ones only in frames mode)
  * @param {Array} [opts.audioClips] - audio clips to mix: [{ url, startTime, trimStart, trimEnd, volume }]
  * @param {number} [opts.bitrate] - target video bitrate in bits per second
  * @param {Function} [opts.captureFrame] - async () => ImageBitmapSource for custom compositing
@@ -545,8 +565,8 @@ export async function exportVideo(opts) {
   const totalFrames = Number.isInteger(frameCount) && frameCount > 0 ? frameCount : filmFrames(duration, fps);
   console.warn(`[export-phase] exportVideo: ${totalFrames} frames, ${audioClips.length} audio clips, format=${format}, ${width}x${height}`);
   const frameDuration = 1_000_000 / fps; // microseconds per frame
-  // ProRes 4444 keeps its alpha too, through the same frames route (render_pro.py encodes it)
-  const useAlpha = format === 'webm-alpha' || format === 'mov-prores4444';
+  // ProRes 4444 and a PNG sequence keep their alpha too, through the same frames route (render_pro.py encodes it / keeps the PNGs)
+  const useAlpha = format === 'webm-alpha' || format === 'mov-prores4444' || format === 'png-sequence';
   const isWebm = format === 'webm' || format === 'webm-alpha';
 
   // Frames mode. Chromium's WebCodecs VideoEncoder rejects EVERY alpha:'keep'
@@ -924,6 +944,8 @@ export async function exportVideo(opts) {
   // Render frame by frame
   let guardAttempt = 0;     // (badframes) the attempt at frame i (0: its first draw)
   for (let i = 0; i < totalFrames; i++) {
+    // (away) held between frames while the person is at the computer: nothing is drawn until the driver lifts the hold
+    if (renderHoldAsked()) await holdBetweenFrames(signal);
     if (signal?.aborted) {
       encoder?.close();
       throw new DOMException('Export cancelled', 'AbortError');

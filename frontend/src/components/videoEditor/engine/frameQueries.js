@@ -13,6 +13,7 @@ import { getMotionImage } from '../motionTemplates/mtl';
 import { resolveTextureBudgetBytes } from '../previewDeviceTier.js';
 import { createTextureBudget, FALLBACK_MAX_TEXTURE_DIM, MAX_CANVAS_AREA } from '../rasterDensity';
 import { applyRigKeyframes, isRigColorTrackKey, isRigTrackKey, resolveRigAt, RIG_MEDIA_TYPE, shutterEntries } from '../rig3d';
+import { isParticleKfKey } from '../worldParticles.js';
 import { PREVIEW_TIER } from './previewMedia';
 
 export function getRasterBudget(engine) {
@@ -46,7 +47,9 @@ export function activeRigAt(engine, time) {
   const values = {};
   let any = false;
   for (const [key, track] of Object.entries(tracks)) {
-    if (!isRigTrackKey(key)) continue;
+    // (particles3d) a particle system's tracks are its sim's own keys, baked into the entry's rig (projectDerive.js deriveRigEntries):
+    // a sim reads its whole curve, never one value a frame
+    if (!isRigTrackKey(key) || isParticleKfKey(key)) continue;
     const v = evaluatePropertyTrack(track, pct, isRigColorTrackKey(key));
     if (v !== undefined) { values[key] = v; any = true; }
   }

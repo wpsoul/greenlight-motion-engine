@@ -4,7 +4,7 @@ direction and speed across the seam, does the cut sit on the move's peak, is the
 frame, a cut that is too sharp. Spec: seam-check.md.
 
   seam_check.py RENDER.mp4 [--project-json P.json] [--seams auto|f1,f2,…] [--out DIR]
-                [--anchor F:x,y,w,h …] [--mask x,y,w,h …] [--film-offset N] [--no-sheets]
+                [--anchor F:x,y,w,h …] [--mask x,y,w,h …] [--type F:SR-nn …] [--film-offset N] [--no-sheets]
 
   --seams auto (default)  hard cuts (HSV histogram + SSIM: a frame unlike its predecessor while its successors are
                           alike) plus, with --project-json, every top-level item boundary and cross-transition midpoint.
@@ -14,6 +14,9 @@ frame, a cut that is too sharp. Spec: seam-check.md.
   --anchor F:x,y,w,h      an element kept across seam F (render px, top-left x,y): template-matched F−1 → F,
                           multi-scale → centre Δ px and scale (band ≤ 30 px, ×0.95–1.3).
   --mask x,y,w,h          ignore a static overlay (a watermark, a fixed caption) when measuring the global motion.
+  --type F:SR-nn          the join type the plan (seams.md) gives seam F. A type whose motion turns round by design
+                          (SR-11 depth swap: the old subject recedes, the new one rises into its place) is not failed
+                          for its reversed direction: that is reported as the type's own, and its other checks stand.
 
 Out: DIR/seams.json (every metric, per-frame speeds F−12…F+12, verdict, fix), DIR/SEAMS.md (the table) and
 DIR/sheets/seam_FFFF.jpg (F as 4 digits; frames F−3…F+3, motion arrows, F ringed); DIR defaults to <render>_seams/.
@@ -360,7 +363,7 @@ def measure(rows, s, W, H, fps, anchors, frames, offset):
     hard = bool(cut_rows)
     out = side_vec(rows, range(F - 3, F))
     inn = side_vec(rows, range(F, F + 3))
-    rec = dict(f=F, film_f=F + offset, t=round((F + offset) / fps, 3), source=s["source"], hard_cut=hard,
+    rec = dict(f=F, film_f=F + offset, t=round((F + offset) / fps, 3), source=s["source"], hard_cut=hard, sr_type=s.get("sr_type"),
                cut_rows=sorted(cut_rows), what=s.get("what"), also=s.get("also"), items=s.get("items") or ([s["item"]] if s.get("item") else None),
                transition=s.get("transition"), out=out, **{"in": inn})
     pan_thr, zoom_thr = TH["pan_move"] * px, TH["zoom_move"]
@@ -445,6 +448,10 @@ def measure(rows, s, W, H, fps, anchors, frames, offset):
     return rec
 
 
+# join types whose motion turns round by design (seam-recipes.md): their reversal is not a fault
+REVERSE_BY_DESIGN = {"SR-11": "the old subject recedes, the new one rises into its place"}
+
+
 def verdict(r):
     comp = r["component"]; fails, warns, fixes = [], [], []
     ratio, peak = r["ratio"], r["peak_offset"]
@@ -463,7 +470,9 @@ def verdict(r):
         fixes.append("seam_fit match" + (" --out ITEM:TRACK (accelerating end)" if st["out"] else "") +
                      (" --in ITEM:TRACK --ratio 1.2 (start moving)" if st["in"] else ""))
     comp_rev = comp in r["direction_reversed"] if comp else False
-    if comp_rev:
+    if comp_rev and r.get("sr_type") in REVERSE_BY_DESIGN:
+        warns.append(f"reversed direction: {r['sr_type']}'s own ({REVERSE_BY_DESIGN[r['sr_type']]}); check its recipe's own test")
+    elif comp_rev:
         fails.append("reversed direction (%s)" % (f"dir_cos {r['dir_cos']}" if comp == "pan" else "zoom sign flips"))
         fixes.append("a different SR type (seam-grammar.md), or turn one side's move round")
     elif comp == "pan" and r["dir_cos"] is not None and r["dir_cos"] < TH["dir_pass"]:
@@ -593,6 +602,7 @@ def main():
     ap.add_argument("--out", help="output folder (default: <render>_seams/)")
     ap.add_argument("--anchor", action="append", default=[], help="F:x,y,w,h (render px), repeatable")
     ap.add_argument("--mask", action="append", default=[], help="x,y,w,h (render px) to ignore, repeatable")
+    ap.add_argument("--type", action="append", default=[], help="F:SR-nn, the plan's join type of seam F, repeatable")
     ap.add_argument("--film-offset", type=int, default=0, help="film frame of render frame 0 (range renders)")
     ap.add_argument("--no-sheets", action="store_true")
     a = ap.parse_args()
@@ -619,6 +629,11 @@ def main():
             for s in seams:
                 m = next((byf[g] for g in range(s["f"] - 2, s["f"] + 3) if g in byf), None)
                 if m: s.update(source=m["source"], what=m.get("what"), item=m.get("item"), transition=m.get("transition"))
+    types = {}
+    for t in a.type:
+        f, _, kind = t.partition(":"); types[int(f)] = kind.strip().upper()
+    for s in seams:
+        s["sr_type"] = next((types[g] for g in range(s["f"] - 2, s["f"] + 3) if g in types), None)
     seams = [s for s in seams if 4 <= s["f"] <= n - 3]
     need = set()
     for s in seams: need.update(range(s["f"] - 3, s["f"] + 4))

@@ -440,7 +440,7 @@ export function runLayerOverlayEffectsInBank(engine, env, srcTarget, matteTarget
   const trackFor = needsTrack ? (eff) => {
     if (!eff?.track || !eff.eid) return null;
     const sourceTime = eff.track.kind === 'video' && fx.clip?.mediaType === 'video'
-      ? calculateVideoTime(item, clipNow)
+      ? calculateVideoTime(item, clipNow, fx.clip)
       : 0;
     return resolveTrackFrame(eff.eid, eff.track, sourceTime);
   } : null;
@@ -552,7 +552,7 @@ export function runLayerOverlayEffectsInBank(engine, env, srcTarget, matteTarget
      * element's own identity, so a replaced file is never the same key either.)
      */
     const isVideo = fx.clip?.mediaType === 'video';
-    const timeMs = isVideo ? Math.round(calculateVideoTime(item, clipNow) * 1000) : 0;
+    const timeMs = isVideo ? Math.round(calculateVideoTime(item, clipNow, fx.clip) * 1000) : 0;
     const frameKey = isVideo
       ? `v${fx.clip?.id || 'clip'}@${timeMs}`
       : `s${fx.clip?.id || 'still'}`;

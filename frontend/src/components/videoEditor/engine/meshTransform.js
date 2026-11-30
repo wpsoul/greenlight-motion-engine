@@ -14,6 +14,7 @@ import { getItemKeyframeValues, itemHasKeyframes } from '../gsapTransitions';
 import { applyParenting, getParenting, localPrs, resolveParentTransform } from '../keyframeParenting';
 import { applyMotionFollowToPrs, resolveMotionFollowDelta } from '../motionTracking';
 import { RIG_MEDIA_TYPE } from '../rig3d';
+import { isUnboundSequence } from '../sequenceUnbound';
 import { SHAPE_PATH_KF_KEY, isStrokeShape, resolveLineSettings, withShapeSizeKeyframes } from '../shapePath';
 import { isGridClip } from '../types';
 import { getShapeTextureLayout } from './pathFx';
@@ -45,6 +46,7 @@ export function applyMeshTransform(mesh, item, keyframeProps, W, H, parentXform 
     mesh.rotation.set(0, 0, 0);
     mesh.scale.set(1, 1, 1);
     if (mesh.userData.gridWorldPos) mesh.userData.gridWorldPos = null;
+    if (mesh.userData.unboundPlate) mesh.userData.unboundPlate = false;
     return;
   }
   const local = localPrs(item, keyframeProps, W, H);
@@ -60,12 +62,28 @@ export function applyMeshTransform(mesh, item, keyframeProps, W, H, parentXform 
     // Where the arrangement's origin really is. Depth sorting and DOF read this,
     // because the identity plate itself would always sort at z 0.
     mesh.userData.gridWorldPos = { x: prs.px, y: prs.py, z: prs.pz };
+    mesh.userData.unboundPlate = false;
+    mesh.position.set(0, 0, 0);
+    mesh.rotation.set(0, 0, 0);
+    mesh.scale.set(item.mirrorH ? -1 : 1, item.mirrorV ? -1 : 1, 1);
+    return;
+  }
+  // An unbound sequence (sequenceUnbound.js) keeps the same contract: its whole resolved transform, Motion Follow
+  // included, was folded into the camera that filmed its nested layers (sequenceComposite.js renderSequenceFrame), so
+  // the plate sits at frame identity and `gridWorldPos` says where the sequence really stands. As a CELL of a grid it
+  // is an ordinary plate again: the layout owns its pose.
+  if (isUnboundSequence(clip, item) && !parentXform?.cell) {
+    let prs = parentXform ? applyParenting(parentXform.prs, local, parentXform.type) : local;
+    if (followDelta) prs = applyMotionFollowToPrs(prs, followDelta, W, H);
+    mesh.userData.gridWorldPos = { x: prs.px, y: prs.py, z: prs.pz };
+    mesh.userData.unboundPlate = true;
     mesh.position.set(0, 0, 0);
     mesh.rotation.set(0, 0, 0);
     mesh.scale.set(item.mirrorH ? -1 : 1, item.mirrorV ? -1 : 1, 1);
     return;
   }
   if (mesh.userData.gridWorldPos) mesh.userData.gridWorldPos = null;
+  if (mesh.userData.unboundPlate) mesh.userData.unboundPlate = false;
   let prs = parentXform ? applyParenting(parentXform.prs, local, parentXform.type) : local;
   // Motion tracking rides on TOP of parenting: a follower that is also a child
   // keeps following its parent, and the track adds to the result. Object lock

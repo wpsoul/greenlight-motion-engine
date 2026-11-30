@@ -600,7 +600,6 @@ export default {
         if (hl) { layers.push(hl.card); cams.push(hl.camera); }
       }
     }
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a card plays once (no loop yet).');
     return { duration: D, layers: [...layers, ...tops, ...cams], warnings };
   },
 };

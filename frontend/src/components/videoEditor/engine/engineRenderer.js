@@ -30,13 +30,22 @@ export function createEngineRenderer(engine, {
   // renderFrame runs, and that is gated on readiness. So setup stays synchronous on both backends and
   // only the first paint waits.
   engine.rendererReady = false;
-  const session = { live: true, deviceLossWatched: true, canvas, onContextLost, onContextRestored };
+  const session = { live: true, disposed: false, ready, deviceLossWatched: true, canvas, onContextLost, onContextRestored };
   engine.rendererSession = session;
   // The node modules load alongside the renderer. On WebGL this resolves immediately (those materials are
   // statically imported), so the only path it actually gates is WebGPU — where creating a material before
   // the modules land throws loudly rather than drawing nothing.
   ready.then(() => {
-    if (!session.live) return;
+    // Stop Three.js WebGPURenderer's empty 60-120 Hz internal rAF loop (frameRender.js ticks nodeFrame.frameId on demand).
+    renderer._animation?.stop?.();
+    if (!session.live) {
+      if (!session.disposed) {
+        const device = renderer.backend?.device;
+        try { renderer.dispose(); } catch { /* already disposed */ }
+        try { device?.destroy?.(); } catch { /* already destroyed */ }
+      }
+      return;
+    }
     engine.rendererReady = true;
     onReady?.();
   }).catch((err) => {
@@ -81,12 +90,26 @@ export function disposeEngineRenderer(engine) {
   const session = engine.rendererSession;
   engine.rendererSession = null;
   if (session) {
+    session.live = false;
+    session.disposed = true;
     session.deviceLossWatched = false;
     session.canvas.removeEventListener('webglcontextlost', session.onContextLost);
     session.canvas.removeEventListener('webglcontextrestored', session.onContextRestored);
   }
-  engine.renderer?.dispose();
+  const r = engine.renderer;
+  const wasReady = engine.rendererReady;
   engine.renderer = null;
   engine.scene = null;
   engine.camera = null;
+  engine.rendererReady = false;
+  if (!r) return;
+  const destroyNow = () => {
+    r._animation?.stop?.();
+    const device = r.backend?.device;
+    try { r.dispose(); } catch { /* already disposed */ }
+    try { device?.destroy?.(); } catch { /* already destroyed */ }
+  };
+  // Never call WebGPURenderer.dispose() before init() finishes (crashes inside Three.js backend.data.usedTimes and leaks the device).
+  if (wasReady) destroyNow();
+  else Promise.resolve(session?.ready).then(destroyNow, destroyNow);
 }

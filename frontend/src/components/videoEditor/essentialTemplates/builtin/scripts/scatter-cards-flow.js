@@ -179,7 +179,6 @@ export default {
     const ordered = layers.map((ly, j) => [ly, j]).sort((a, b) => a[0].ord[0] - b[0].ord[0] || a[0].ord[1] - b[0].ord[1] || a[0].ord[2] - b[0].ord[2] || a[1] - b[1])
       .map(([ly]) => { const { ord, ...rest } = ly; return rest; });
     const warnings = [];
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a card plays once (no loop yet).');
     return { duration: D, layers: ordered, warnings };
   },
 };

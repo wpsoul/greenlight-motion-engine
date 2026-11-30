@@ -9,7 +9,6 @@ import { phoneMode } from "./engine/phoneMode";
 import { clipsBetween } from "./engine/phoneMedia";
 import { preloadVideoPlate, videoPlateUrl } from "./videoPlate";
 import { preloadAnimatedImage } from "./animatedImage";
-import { getTimelineLayout } from "./speedUtils";
 import { RIG_MEDIA_TYPE } from "./rig3d";
 import { deriveTextFontLoadRequest } from "./engine/projectDerive";
 import { ensureFontsLoaded } from "../../render-shims/FontFamilySelect";
@@ -23,30 +22,9 @@ export function nextPaint() {
   });
 }
 
-// Where to prime the 3D layers: the render's first frame, and the first frame of
-// each model / rig layer that is on screen inside the render. A prime only loads
-// what that frame DRAWS, so priming at 0 alone left a set starting later (a rig at
-// 0.5 s, or a range render opening inside one) to load during the encode — its
-// opening frames came out as the bare background. Nested sequences fall back to
-// the first frame.
-export function model3dPrimeTimes(channels, clips, from = 0, to = Infinity) {
-  const ids = new Set((clips || [])
-    .filter((c) => c?.mediaType === "model3d" || c?.mediaType === RIG_MEDIA_TYPE)
-    .map((c) => c.id));
-  const times = new Set([from]);
-  for (const ch of channels || []) {
-    if (!ch?.items?.length || ch.visible === false) continue;
-    const layout = getTimelineLayout(ch.items, { unsnapped: ch.unsnapped });
-    ch.items.forEach((item, i) => {
-      const at = layout[i];
-      // 3D Text layers draw through the same lazily loaded pass (and its HDR).
-      const text3d = item?.text3d?.enabled === true && (clips || []).some((c) => c?.id === item.clipId && c.mediaType === "text");
-      if (!at || (!ids.has(item.clipId) && !text3d) || at.endTime <= from || at.startTime >= to) return;
-      times.add(Math.max(from, at.startTime));
-    });
-  }
-  return [...times].sort((a, b) => a - b).slice(0, 6);
-}
+// (warmfix) where the 3D layers are primed: primeTimes.js
+export { model3dPrimeTimes } from "./primeTimes";
+import { model3dPrimeTimes } from "./primeTimes";
 
 // Warm + decode a single media URL so the export's per-frame seek (which only has
 // a ~3s safety timeout) doesn't capture blank/stale opening frames on a cold page.
@@ -249,22 +227,29 @@ export async function waitForMediaReady({ channels, clips, getPlayer, range = nu
   if (hasModel) {
     try {
       const { modelResourcesSettled, modelResourcesPending, modelResourceStarts } = await import("./model3dLayer");
-      const { worldSettled, worldBusy, worldBuildsStarted } = await import("./world3dLayer");
+      const { worldSettled, worldBusy, worldBuildsStarted, holdWorldForWarmup } = await import("./world3dLayer");
       const primeAt = model3dPrimeTimes(channels, clips, Math.max(0, Number(range?.start) || 0),
         Number(range?.end) > 0 ? Number(range.end) : Infinity);
       // `prime`: these captures load and draw, nothing more. A Final Scene is not traced for them (world3dLayer.settleWorldFrame):
       // each was a whole Final trace of a frame nobody keeps, three of them before every still and every video (tests/world3d-speed).
-      const { stamp } = await primeRounds({
-        capture: (t) => getPlayer()?.captureFrameAtTime?.(t, { prime: true }),
-        times: primeAt,
-        pending: modelResourcesPending,
-        settled: modelResourcesSettled,
-        worldSettled,
-        worldBusy,
-        stamp: () => `${modelResourceStarts()}/${worldBuildsStarted()}`,
-        primed: primedStamp,
-      });
-      primedStamp = stamp;
+      // (warmfix) and the world is held on the first Scene layer they draw, the range's first: the others are built at their cuts by
+      // their own frames (renderPrime.js worldHoldAllows); each capture leaves the playhead undrawn (captureRestoresPlayhead)
+      holdWorldForWarmup?.(true);
+      try {
+        const { stamp } = await primeRounds({
+          capture: (t) => getPlayer()?.captureFrameAtTime?.(t, { prime: true }),
+          times: primeAt,
+          pending: modelResourcesPending,
+          settled: modelResourcesSettled,
+          worldSettled,
+          worldBusy,
+          stamp: () => `${modelResourceStarts()}/${worldBuildsStarted()}`,
+          primed: primedStamp,
+        });
+        primedStamp = stamp;
+      } finally {
+        holdWorldForWarmup?.(false);
+      }
     } catch (err) {
       primedStamp = null;
       console.warn("[render] model priming failed", err);

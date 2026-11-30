@@ -56,7 +56,8 @@ A particle clip carries no media. Its **item** owns the whole system as `particl
 
 - The clip is synthetic (`"url": ""`), default duration 6 s.
 - Put it on its **own free channel** (`"unsnapped": true`) and place it with `freeStart`. A project may hold several; the channel has
-  no `kind`, ordinary stacking applies. The editor's Add Layer ▸ Particle Solver does this with the Dust preset at the playhead.
+  no `kind`, ordinary stacking applies. The editor's Add Layer ▸ Particle Layer · 2D does this with the Dust preset at the playhead.
+  (Add Layer ▸ Particle Solver is another thing since 16.7.97: it adds a `particles` sim to the project's 3D Scene, sim.md (GreenLight Dash only).)
 - **Only `emitters[0]` is simulated.** The array keeps up to 8 entries; the rest are ignored.
 - **`preset` is a label.** Writing `"preset": "snow"` does not make snow: the editor writes a complete system only when a preset is
   applied in the panel. Write the values ([Presets](#presets-and-the-snow-example)).

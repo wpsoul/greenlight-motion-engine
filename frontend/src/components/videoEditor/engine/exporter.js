@@ -4,6 +4,7 @@
  * frame at a time and returns it as a PNG data URL; exportVideo renders the project frame by frame into a video file
  * (WebCodecs mp4 / webm, alpha, motion blur, audio mix). The Player's handle keeps the same keys and calls these.
  */
+import { captureRestoresPlayhead } from '../renderPrime';
 import { settleWorldFrame, worldMovesBetween, finalFrameBudgetMs, worldMotionBlur, clearWorldMotion, worldHolds, reserveWorldMotion, worldDraftBlur, clearWorldDraftBlur, worldHdrOut, worldHdrFrame, worldSdrPixels, worldTakesLetters, worldRigIn, worldClockIn, primeWorldFrame, setWorldFarm, worldFarmHandoff, worldFrameFacts, releaseLostWorld, worldGuardSampling, worldHold, worldSceneOn } from '../world3dLayer';
 import { averageHandoffs } from '../farmHandoff.js';
 import { armFrameFaults, createFrameGuardLog, disarmFrameFaults, frameFaultOn, frameGuardError, frameVerdict, sameStripePicture, FRAME_GUARD_RETRIES } from '../frameGuard';
@@ -48,6 +49,7 @@ import { audioClockSongTime, hasAudioClocks, placeAudioClocks, timelineAudioItem
 import { lipsyncMovesBetween, lipsyncProblem } from '../../../world3d/lipsync.js';
 import { resolveActiveIndex } from './compositeHelpers';
 import { calculateVideoTime, clamp01 } from './layerHelpers';
+import { videoLoopPieces } from '../videoLoop';
 import { getTotalDuration as getTotalDurationInEngine, releasePreviewSeekGate, seekAllVideosForTime as seekAllVideosForTimeInEngine, seekParticleObjectVideos as seekParticleObjectVideosInEngine, seekVideoAndWait as seekVideoAndWaitInEngine, visitVideosAtTime } from './mediaClock';
 import { awaitImageTextures as awaitImageTexturesInEngine, getClipExportUrl, getClipPlaybackUrl, normalizeUrl } from './mediaTextures';
 import { resolveFollow as resolveFollowInEngine, resolveParenting as resolveParentingInEngine } from './meshTransform';
@@ -56,6 +58,7 @@ import { getMotionBlurPipeline as getMotionBlurPipelineInEngine } from './motion
 import { awaitShapeSvgImages, finiteNumber, preloadShapeSvgs } from './mediaHelpers';
 import { phoneMode } from './phoneMode';
 import { clipsBetween, dropPhonePictures } from './phoneMedia';
+import { usesParentCamera } from '../sequenceUnbound';
 
 // The clips a still reads the sizes of: every top-level one (on a phone, what is on screen at that time, ./phoneMedia.js).
 function stillClips(env, time) {
@@ -390,10 +393,14 @@ export async function captureFrameAtTime(engine, env, time, opts = {}) {
       renderer.setSize(previewSize.w || env.renderWidth, previewSize.h || env.renderHeight, false);
       notePerfRenderer({ w: previewSize.w || env.renderWidth, h: previewSize.h || env.renderHeight });
     }
-    try {
-      markTexturesFresh(await seekAllVideosForTimeInEngine(engine, env, prevTime));
-    } catch { /* best-effort restore */ }
-    engine.renderFrame();
+    // (warmfix) a warm-up's prime capture draws nothing at the playhead: the next step draws its own frame, and the playhead's draw built
+    // its Scene's world again between every two prime captures (renderPrime.js captureRestoresPlayhead)
+    if (captureRestoresPlayhead(opts)) {
+      try {
+        markTexturesFresh(await seekAllVideosForTimeInEngine(engine, env, prevTime));
+      } catch { /* best-effort restore */ }
+      engine.renderFrame();
+    }
   }
 }
 
@@ -544,8 +551,8 @@ export async function exportVideo(engine, env, format = 'mp4', onProgress, signa
 
   // For alpha export, use transparent background. setAlphaExportMode also stops
   // clip letterboxing from filling its bars with opaque black (see clipShader).
-  // ProRes 4444 (mov-prores4444) keeps its alpha as the transparent WebM does
-  const useAlpha = format === 'webm-alpha' || format === 'mov-prores4444';
+  // ProRes 4444 (mov-prores4444) and a PNG sequence keep their alpha as the transparent WebM does
+  const useAlpha = format === 'webm-alpha' || format === 'mov-prores4444' || format === 'png-sequence';
   if (useAlpha) {
     renderer.setClearColor(0x000000, 0);
     engine.alphaExport = true;
@@ -696,11 +703,12 @@ export async function exportVideo(engine, env, format = 'mp4', onProgress, signa
         // volume at 100, so legacy boosted values normalize to 100 on load).
         // Old audio clips stored volume in `opacity`; video defaults to 100%.
         const volPct = item.volume ?? (isAudio ? item.opacity : 100) ?? 100;
-        exportAudioClips.push({
+        // a looping video's sound loops with its picture: one piece of the file per lap (videoLoop.js), the same fades
+        for (const piece of videoLoopPieces(item, clip, entryStart, trimStart, trimEnd)) exportAudioClips.push({
           url: clip.url,
-          startTime: entryStart,
-          trimStart,
-          trimEnd,
+          startTime: piece.at,
+          trimStart: piece.trimStart,
+          trimEnd: piece.trimEnd,
           volume: Math.max(0, volPct / 100),
           ...(itemHasAudioFade(item) ? {
             fadeIn: Number(item.audioFadeIn) || 0,
@@ -1403,8 +1411,10 @@ export async function exportVideo(engine, env, format = 'mp4', onProgress, signa
         const b = calculateVideoTime(seqItem, Math.max(0, tb - itemStart));
         const layouts = new Map(innerChannels.map((ch) => [ch.id, getTimelineLayout(ch.items || [], { unsnapped: ch.unsnapped })]));
         const camFrame = { width: W, height: H };
-        const ca = resolveCameraPose(innerChannels, innerClips, (ch) => layouts.get(ch.id), a, camFrame);
-        const cb = resolveCameraPose(innerChannels, innerClips, (ch) => layouts.get(ch.id), b, camFrame);
+        // Parent camera (sequenceUnbound.js): the item sets the sequence's own camera aside, so its move films nothing here.
+        const ownCam = !usesParentCamera(seqClip, seqItem);
+        const ca = ownCam ? resolveCameraPose(innerChannels, innerClips, (ch) => layouts.get(ch.id), a, camFrame) : null;
+        const cb = ownCam ? resolveCameraPose(innerChannels, innerClips, (ch) => layouts.get(ch.id), b, camFrame) : null;
         if (ca && cb) {
           for (const key of CAMERA_KF_LABELS) {
             if (Math.abs(ca[key] - cb[key]) > (key === 'camZoom' ? 5e-4 : 5e-3)) return true;

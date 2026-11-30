@@ -51,6 +51,8 @@ import { calculateVideoTime, maskSilhouetteFraming, shaderBoxMask } from './laye
 import { animatedFrameTexture as animatedFrameTextureInEngine, getClipPlaybackUrl, getImageTexture as getImageTextureInEngine, getVideoTexture as getVideoTextureInEngine, normalizeUrl } from './mediaTextures';
 import { applyMeshTransform, layerPoseScale } from './meshTransform';
 import { RECORDING_CURSOR_FLIP_ON_WEBGPU, bakeRecordingCursor } from './recordingCursorPass';
+import { bakeDepthRelight } from './relightPass';
+import { depthRelightOf } from '../depthRelightLayer';
 import { getShapeSvgImage, getShapeTextureLayout, MAX_SHAPE_TEXTURE_DIM } from './pathFx';
 import { SHAPE_PAINT_KEY_RE, TEXT_PAINT_KEY_RE, activeTextRun, applyTextLetterCase, buildTextRandomPlan, buildWrappedTokens, clamp, densityMotionCtx, drawShapeToCanvas, drawTextBgRevealBar, drawTextDecorationLine, getPlaceholderTexture, getTextPathArcTable, itemPaintFieldSignature, kernBetween, measureTextWithLetterSpacing, motionCtmSafe, paintTextWithLetterSpacing, placeholderGlyphs, probeMotionCtx, setActiveTextRun, strokeTextWithLetterSpacing, txaBaseRgb, txaHasTrack, txaScratch } from './textPaint';
 import { TEXT_GLOW_FLIP_ON_WEBGPU, TEXT_GLOW_MAX_PLATES, TEXT_GLOW_PLATE_MAX, renderTextDeepGlow, textGlowPlate } from './textDeepGlow';
@@ -110,6 +112,8 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
   // An image clip whose source is an SVG: drawn on its own plate at adaptive
   // density, so it shares the text/shape geometry rules rather than the bitmap ones.
   let isVectorLayer = false;
+  // …and one whose picture is still decoding: it draws nothing this frame (see the `!texture` branch).
+  let vectorLoading = false;
   // A raster image draws on the PICTURE's own rect too (imagePlate.js) — its own
   // pixels up to the frame, shrunk to fit beyond it, always the artwork's aspect
   // ratio. Same geometry rule as a vector layer, no density probe: its texture is
@@ -837,7 +841,9 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
       // cap check below is fed texW (not canvasW) so the two cannot compound past
       // what the GPU can hold.
       if (engine.adaptiveRaster && !parentXform?.cell) {
-        const densityCamera = cs?.rigged ? engine.posedCamera : engine.camera;
+        // `cs.levelCamera`: inside an unbound sequence the layer is filmed by the parent's camera moved into the
+        // sequence (sequenceComposite.js renderSequenceFrame), so it is rasterized at the size it covers THERE.
+        const densityCamera = cs?.rigged ? engine.posedCamera : (cs?.levelCamera || engine.camera);
         const buffer = engine.renderer?.domElement;
         applyMeshTransform(mesh, item, keyframeProps, W, H, parentXform, clip, itemFollow);
         mesh.scale.x *= texW / W;
@@ -1955,7 +1961,7 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
     // Grid members render into a cell-sized target, so density beyond the cell's own
     // resolution buys nothing — and the cell transform isn't resolved yet here.
     if (engine.adaptiveRaster && !parentXform?.cell) {
-      const densityCamera = cs?.rigged ? engine.posedCamera : engine.camera;
+      const densityCamera = cs?.rigged ? engine.posedCamera : (cs?.levelCamera || engine.camera);
       const buffer = engine.renderer?.domElement;
       applyMeshTransform(mesh, item, keyframeProps, W, H, parentXform, clip, itemFollow);
       mesh.scale.x *= logicalLayout.plateWidth / W;
@@ -2090,7 +2096,7 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
     // undefined = not probed yet -> must draw at 1 this frame; false = seizes the CTM.
     const motionCtmOk = motionCtmSafe.get(item.motionTemplateId);
     if (engine.adaptiveRaster && motionCtmOk === true && !parentXform?.cell) {
-      const densityCamera = cs?.rigged ? engine.posedCamera : engine.camera;
+      const densityCamera = cs?.rigged ? engine.posedCamera : (cs?.levelCamera || engine.camera);
       const buffer = engine.renderer?.domElement;
       applyMeshTransform(mesh, item, keyframeProps, W, H, parentXform, clip, itemFollow);
       mesh.updateWorldMatrix(true, false);
@@ -2180,6 +2186,7 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
     // is re-rasterized at the resolution it occupies on screen. Everything else
     // about the clip stays an image: same panel, filters, transitions and effects.
     const vector = isVectorMediaUrl(clip.url) ? getVectorAsset(clip.url) : null;
+    vectorLoading = vector?.status === 'loading';
     if (vector && vector.status === 'ready') {
       isVectorLayer = true;
       const logicalW = Math.max(1, vector.width);
@@ -2190,7 +2197,7 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
       // The pose is provisional — it is applied again for real further down.
       let vectorDensity = 1;
       if (engine.adaptiveRaster && !parentXform?.cell) {
-        const densityCamera = cs?.rigged ? engine.posedCamera : engine.camera;
+        const densityCamera = cs?.rigged ? engine.posedCamera : (cs?.levelCamera || engine.camera);
         const buffer = engine.renderer?.domElement;
         applyMeshTransform(mesh, item, keyframeProps, W, H, parentXform, clip, itemFollow);
         mesh.scale.x *= logicalW / W;
@@ -2326,7 +2333,7 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
     // the frame the texture really holds (the <video> free-runs ahead of the playhead); paused and in an export, at the
     // playhead (exact: a paused seek's stale frame is replaced moments later, and an export decodes exact frames).
     if (texture && clip.mediaType === 'video' && clip.recordingMeta?.cursorInVideo === false) {
-      const clockTime = calculateVideoTime(item, Math.max(0, progress * durationSec));
+      const clockTime = calculateVideoTime(item, Math.max(0, progress * durationSec), clip);
       const presented = engine.isPlaying && video && !video.__decodeCanvas && !engine.exportActive ? engine.uploadedMediaTime.get(video) : null;
       const shownSrc = video ? (video.currentSrc || video.src || '') : '';
       const baked = bakeRecordingCursor(engine, item, clip, texture, presented && presented.src === shownSrc ? presented.time : clockTime);
@@ -2334,6 +2341,15 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
         texture = baked;
         cursorBaked = true;
       }
+    }
+    // An AR layer with Depth Relight: its picture relit by its LiDAR, at the frame the picture shows (the time the element
+    // last presented, as Stabilize reads it below: paused, a small playhead step does not re-seek).
+    if (texture && clip.mediaType === 'video' && depthRelightOf(item)) {
+      const clockTime = calculateVideoTime(item, Math.max(0, progress * durationSec), clip);
+      const presented = video && !video.__decodeCanvas && !engine.exportActive ? engine.uploadedMediaTime.get(video) : null;
+      const shownSrc = video ? (video.currentSrc || video.src || '') : '';
+      const relit = bakeDepthRelight(engine, item, clip, texture, presented && presented.src === shownSrc ? presented.time : clockTime);
+      if (relit) texture = relit;
     }
     if (!texture) {
       const fallbackTexture = material.uniforms.uTexture.value;
@@ -2351,6 +2367,13 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
   }
 
   if (!texture) {
+    if (vectorLoading) {
+      // An SVG picture still decoding has no plate of its own yet: bridging the gap with the material's last texture
+      // drew that texture on the FRAME-sized plate (black boxes, a pill blown up to the frame). Nothing this frame;
+      // the decode repaints, and a still or an export frame waits for it (mediaTextures.js awaitImageTextures).
+      mesh.visible = false;
+      return false;
+    }
     if (clip.mediaType === 'model3d' || clip.mediaType === RIG_MEDIA_TYPE || clip.mediaType === PARTICLE_MEDIA_TYPE) {
       // A 3D asset can legitimately have no plate for a frame: it is still loading,
       // the model source changed, or the rig shape is None. Never bridge that gap
@@ -2661,7 +2684,7 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
   // is why a mis-sampled preview shakes harder than the untouched footage. Use
   // the mediaTime the element last confirmed it presented whenever there is one.
   if (clip.mediaType === 'video' && item?.videoStabilization?.enabled !== false) {
-    const clockTime = calculateVideoTime(item, Math.max(0, progress * durationSec));
+    const clockTime = calculateVideoTime(item, Math.max(0, progress * durationSec), clip);
     const presented = video && !video.__decodeCanvas && !engine.exportActive
       ? engine.uploadedMediaTime.get(video)
       : null;

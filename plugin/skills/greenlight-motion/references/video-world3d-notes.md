@@ -27,14 +27,6 @@ holds as a general rule moves into the page that owns its topic.
 
 ## Motion
 
-### A resting hero that turns "a few degrees a second"
-- **Wrong:** the slow constant turn of [the pattern](video-world3d.md#the-pattern) (5) at 5–10°/s on a hero resting between moves:
-  on screen the hero reads as stopped.
-- **Right:** 20–30°/s (0.7–1° a frame at 30 fps), in the same direction as the spins that land and leave, so the landing slows
-  into it and the leaving spin speeds up from it; centre it on the hold, so the face is square to the camera mid-hold (24°/s
-  over a 45-frame hold sweeps ±18°). A float of ±3 mm on an 80-frame cycle, faded with the hero's scale, adds life.
-- **Why:** at 24°/s the landing's speed falls 93 → 52 → 33 → 24°/s and holds there (read off the render): no stop, no jump.
-
 ### A camera that travels through several beats
 For a `scene.camera` driven on the Scene's clocks ([only it does that](video-world3d.md#what-only-scenecamera-does)); a Camera layer
 chains its keys instead ([video-design.md](video-design.md#motion-grammar)).
@@ -42,7 +34,7 @@ chains its keys instead ([video-design.md](video-design.md#motion-grammar)).
 - **Right:** one base key per driven field ([a drive on a field with no key replaces its value](video-world3d.md#clocks-and-drives)) and
   one drive term per move, each move its own linear clock and its own app ease, the
   next move starting 0.3–0.5 s before the last one lands:
-  `"keys": { "at": [{ "t": 0, "v": [0, 0.012, 0.5] }] }, "drive": { "at": [{ "clock": "dive", "map": [[0, [0, 0, 0], "aeSmooth"], [1, [-0.58, -0.17, -1.23]]] }, { "clock": "push", "map": [[0, [0, 0, 0], "aeSmooth"], [1, [0, 0, -0.1]]] }] }`.
+  `"keys": { "at": [{ "t": 0, "v": [0, 0.012, 0.5] }] }, "drive": { "at": [{ "clock": "dive", "map": [[0, [0, 0, 0], "easeInOut"], [1, [-0.58, -0.17, -1.23]]] }, { "clock": "push", "map": [[0, [0, 0, 0], "easeInOut"], [1, [0, 0, -0.1]]] }] }`.
   Split a dive into a `z` term and a later, slower `x`/`y` term to fly straight through a gap first and curve after it; a turn
   round a set is an expression term written to be 0 at its start (`"[rr * sin(a) - r0s, h - h0, rr * cos(a) - r0c]"`, `r0s`,
   `h0`, `r0c` its start values as numbers).
@@ -61,43 +53,15 @@ chains its keys instead ([video-design.md](video-design.md#motion-grammar)).
 
 ## Materials and liquids
 
-### A strong clear coat on deep colours
-- **Wrong:** `coat` 0.75, `coatRoughness` 0.05, `roughness` 0.24 on deep saturated object colours for "gloss": the coat's white
-  reflection lies over the colour, and a navy reads lavender-grey.
-- **Right:** coloured plastics at `roughness` 0.4, `coat` 0.3–0.35, `coatRoughness` 0.18–0.2, `specular` 0.6; keep strong coats
-  for chrome balls and lacquered furniture.
-- **Why:** on a navy (`base` #232d74) the soft coat takes saturation from 118 to 142 (of 255) and R/G from 96/103 down to 70/78.
-
-### A dark drink that reads as a solid mass
-- **Wrong:** a sim liquid made dark by lowering `transmission` (coffee at 0.85) or by a short `absorb` picked by eye: the splash
-  reads as chocolate, a dense brown mass, instead of a liquid the light passes through.
-- **Right:** `"transmission": 1` and the colour only from `base` over `absorb`, tuned on a Final still:
-  `"material": { "base": "#8a4a22", "transmission": 1, "ior": 1.34, "roughness": 0.02, "absorb": 0.032 }`
-  (a 15 cm coffee splash: thin sheets amber, the thick body dark, light showing through). Halve `absorb` for a denser drink.
-- **Why:** every point of `transmission` under 1 is a cloudy share, a lit skin of `base` over the liquid (0.85 = a 15 % brown
-  skin); a liquid's own colour is its absorption over the distance the light travels in it
-  (sim.md (GreenLight Dash only)).
-
 ### Glass pieces that fly through the lens's blur
-- **Wrong:** small glass objects (a burst of glass coins, shards, drops) with `dispersion` 0.3 for "rainbow edges", at `spp` 24, flying
-  through the out-of-focus zone near the lens with motion blur on: coloured speckle on every piece, and the denoiser smears what is
-  left into milky blotches on the moving ones.
-- **Right:** no `dispersion` on glass that is not a gem close-up (`iridescence` 0.6–0.9 gives the coloured rim without it) and `spp` 64
-  for the shots where glass is out of focus and moving, motion blur left on (it is traced in the same pass):
-  `"render": { "mode": "final", "spp": 64 }`, `"seaGlass": { "transmission": 1, "roughness": 0.02, "iridescence": 0.85, … }`.
-- **Why:** dispersion traces one wavelength a path, so its colour needs 512–2048 samples ([glass](video-world3d.md#glass-and-liquids)): on an
-  out-of-focus glass coin at 64 samples it alone is a third of the colour grain (chroma 1.97 → 1.27). The noise falls as 1/√spp (the
-  difference from a 256-sample frame: 8.05, 6.15, 3.85 at 32, 64, 128); motion blur spreads a pixel's samples over the shutter as well
-  as the lens, so 24 left the moving pieces to the denoiser's smear. The same burst at 64 samples without dispersion, blur on: its
-  pieces keep their edges and lose the speckle.
-
-### A bottle on a polished plinth
-- **Wrong:** one glossy material shared by the plinth and other objects (`"stone"` on the plinth and on a slab beside it), or the bottle
-  hovering over the plinth's top: Draft reads the stone black under the bottle and the liquid, seen against it, dark at its foot.
-- **Right:** the plinth's own material (`"plinthStone": { "base": "#1c1a1b", "roughness": 0.18, "coat": 0.6, "coatRoughness": 0.05 }`)
-  and the product's foot on its top (`at` y = the top's height, within 5 mm), its top flat and at least 0.01 m2.
-- **Why:** Draft mirrors the set on such a top only for a material of its own with something standing on it
-  ([glass](video-world3d.md#glass-and-liquids)); then the perfume's plinth reads 107 of 255 in Draft where Final reads 114 (16 without it).
+- **Wrong:** small glass objects (a burst of glass coins, shards, drops) at `spp` 24, flying through the out-of-focus zone near the
+  lens with motion blur on: the denoiser smears the moving pieces into milky blotches.
+- **Right:** `spp` 64 for the shots where glass is out of focus and moving, motion blur left on (it is traced in the same pass), and
+  no `dispersion` on them ([glass](video-world3d.md#glass-and-liquids)): `"render": { "mode": "final", "spp": 64 }`,
+  `"seaGlass": { "transmission": 1, "roughness": 0.02, "iridescence": 0.85, … }`.
+- **Why:** the noise falls as 1/√spp (the difference from a 256-sample frame: 8.05, 6.15, 3.85 at 32, 64, 128); motion blur spreads a
+  pixel's samples over the shutter as well as the lens, so 24 left the moving pieces to the denoiser's smear. The same burst at 64
+  samples without dispersion, blur on: its pieces keep their edges and lose the speckle.
 
 ## Light and look
 
@@ -109,16 +73,18 @@ chains its keys instead ([video-design.md](video-design.md#motion-grammar)).
   out of that shot (`lights: [{ "type": "sun", … }]` with no `gobo`); the same set from the other side keeps its gobo.
 - **Why:** the gobo is placed for the light, not for the camera; without it the same last frame showed the wall and the plant only.
 
-## Text and screens in the world
+### A glowing picture outside the window, in front of an environment map, over a glossy top
+- **Wrong:** the outside as a glowing picture plate with `"castShadow": false` while `env.hdri` (a city at night) lights the room, and
+  a coated or glossy top in front of the window (`"coat": 0.45` over concrete): in Final the map's bright lights behind the plate
+  shine in the top as a wet sheen with fine sparkle that slides with every camera move, though the window shows the plate.
+- **Right:** `"castShadow": true` on the plate, so the room is lit by the plate's own glow, the lamps and the screens; keep `false`
+  only where the room must take the map's light through the window, and then turn the map (`env.rotation`) so its brightest part is
+  not behind the window, or keep the tops matte (`"coat": 0`, `roughness` 0.6 or more).
+- **Why:** the light samples pass an object that throws no shadow, so they reach the map behind the plate, and on a glossy top they
+  carry most of its reflection: by the macro pad on the coated desk 0.106 (linear) with the plate at `false`, 0.104 with no plate,
+  0.027 with it `true`; Cycles reads the plate that throws its shadow at 0.030.
 
-### A title that turns with its hero
-- **Wrong:** a title riding a spinning or tumbling hero (`worldParent`), or given the hero's own yaw: the word turns, leans and
-  rolls with it.
-- **Right:** its own 3D Text layer, square to the Scene camera at rest: `rotateY` = asin(−f.x), `rotateX` = asin(f.y / cos rotateY)
-  in degrees, `rotateZ` 0, where f is the camera's unit forward ([placing 3D Text](video-world3d.md#placing-3d-text-in-the-world)).
-  A camera looking 4° down: `"rotateX": -4, "rotateY": 0`. Its arrive and leave animators may turn letters; the rest pose stays
-  square. `worldParent` stays right under an object that only moves and scales.
-- **Why:** 3D Text stands in the world's axes, not the camera's; squared this way the baseline's slope is 0.1° (4.2° at a −20° yaw).
+## Text and screens in the world
 
 ### White titles over pale rooms
 - **Wrong:** white or near-white 3D letters over pastel walls: 1.3–1.6:1 against the wall behind them; the word is lost.
@@ -137,8 +103,8 @@ chains its keys instead ([video-design.md](video-design.md#motion-grammar)).
 - **Why:** a turned plane keeps the uv of its own x and y, which reads mirrored for a viewer in front; `uvPlanar` lays the picture
   as the face is seen.
 
-### A monitor whose page must be read
-- **Wrong:** the lens focused on what stands in front (a keyboard at 0.774 m, f/4) with the monitor at 1.18 m, then the screen's
+### A page on a screen that must be read
+- **Wrong:** the lens focused on what stands in front (a keyboard at 0.774 m, f/4) with the screen at 1.18 m, then the screen's
   `strength`, the Scene's `exposure` or the bloom tuned to make the page readable.
 - **Right:** `camera.focus` keyed on the screen's middle along the move (1.177 m at 0 s to 1.061 m at 5 s, on the push-in's own
   inOut), or a smaller aperture; the screen left at its defaults (`look: "monitor"`, `strength` for the light it throws on the desk).
@@ -162,59 +128,96 @@ chains its keys instead ([video-design.md](video-design.md#motion-grammar)).
 - **Why:** `system-ui` is whatever the machine calls its UI font, and the pods resolve it to a mono face; a loaded face travels with
   the page (its font files are shipped with it) and sets the same at home and on the farm.
 
-### A bank of phones that each show a page or a picture
-- **Wrong:** a `model3d` preset layer for every phone: a reel of 15 phones is 15 timeline layers keyed in pixels, and they cannot
+### Many devices that each show a page or a picture
+- **Wrong:** a `model3d` preset layer for every device: a reel of 15 phones is 15 timeline layers keyed in pixels, and they cannot
   ride a spinning Scene object; a picture on a `box` or a `plane` of its own reads upside down or mirrored.
-- **Right:** the body an `extrude` of `{ "rect": [0.0715, 0.1496], "radius": 0.0108 }` (`depth` 0.0078, `bevel` 0.0016), a black glass
-  slab inset 1.3 mm, and the screen a 0.1 mm `extrude` inset 3.1 mm with `{ "op": "uvPlanar", "axis": "z", "fit": true, "scale": [1, -1], "offset": [0, 1] }`,
+- **Right:** each device built in the Scene: the body an `extrude` of a rounded `rect` (a phone: `{ "rect": [0.0715, 0.1496],
+  "radius": 0.0108 }`, `depth` 0.0078, `bevel` 0.0016), a black glass slab inset 1.3 mm, and the screen a 0.1 mm `extrude` inset
+  3.1 mm with `{ "op": "uvPlanar", "axis": "z", "fit": true, "scale": [1, -1], "offset": [0, 1] }`,
   its material `{ "base": "#000000", "screen": { "layer": "<html item id>", "resolution": [660, 1434] }, "coat": 1, "coatRoughness": 0.025 }`
   (a page, live) or `{ "emission": "#ffffff", "maps": { "emission": "<png>" }, "emissionStrength": 0.95, "coat": 0.45 }` (a picture).
-  Many phones: the same graphs then `{ "op": "transform", "at": [0, 0, R] }` and `{ "op": "radialArray", "count": 15, "axis": "x" }`
+  Many devices: the same graphs then `{ "op": "transform", "at": [0, 0, R] }` and `{ "op": "radialArray", "count": 15, "axis": "x" }`
   (a reel), one screen object per picture with `count` 3 and its own `rot` offset by whole steps.
 - **Why:** the screen's uv is laid as the face is seen, so page and pictures read upright on every copy; a 15-phone reel is 7
   objects instead of 45, and a page's counter runs live on the glass in Draft and Final.
 
 ## Simulations
 
-### A splash that must hang in the air
-- **Wrong:** holding a splash by keying `gravity` off and a strong `drag`: once let go, the liquid falls into a thin sheet in
-  mid-air.
-- **Right:** `"clip": { "freeze": { "at": <clip s> }, "fadeIn": 0.12, "fadeOut": 0.2 }` (held to the clip's end, or `until`), and
-  `transform.parent` to ride its container (time and place (GreenLight Dash only)).
-- **Why:** a frozen sim does not step: its frame is the same on play, scrub and export.
-
-### Slow motion of a splash
-- **Wrong:** slowing the physics to get slow motion (weaker gravity, fewer steps): it changes the motion's shape.
-- **Right:** `"clip": { "speed": 0.15 }` (0.22 s of eruption over 1.47 s of film) with `substeps` a multiple of m, the smallest
-  count of fine frames per film frame with speed × m whole: 60 at 0.15 (m 20, 3 substeps each).
-- **Why:** the sim steps m finer frames of its own per film frame; with `substeps` that m does not divide, it takes a count where
-  speed × m is not whole. Done right, the rise grows every frame (10 → 159 px over 32 frames), no frame repeated.
+### Foam and floating ice in a poured drink
+- **Wrong:** the fuller cellular film of the sea-foam preset (GreenLight Dash only) on a drink: that film is a breaking wave's froth.
+- **Right:** the foam a thin surface layer: small wet cells joined at the surface, gaps that show the liquid, patches that drain.
+  Each ice cube settled in the glass under gravity before the pour, lifted by its submerged part, its drag sampled at several points
+  so the flow can turn it, with convex-hull contacts between cubes and against the glass's inner profile (bottom and walls); each
+  pose applied to the visible mesh and to its liquid collider at the same scene time, the fluid clip's speed included.
+- **Why:** a cube rises only as the liquid lifts it, and a neighbour holds it back: in a four-cube test the centres first rose 2 mm
+  above their starting heights at frames 31, 35, 37 and 58 of a 24 fps pour, a cube touching a neighbour later while the level kept
+  rising.
 
 ### Bubbles that pop and leave water
-- **Wrong:** a sphere keyed to scale 0 (nothing is left), or a shell of MPM water held round by the water's `tension` (on a film one
-  cell thick the grid's surface force is noise: 8 N/m crumples it before the pop, 2 holds nothing); or the freed water pulled together
-  by two dense fields splatted every substep (two 25 MB fields cost 165 ms of a 358 ms frame).
+- **Wrong:** a sphere keyed to scale 0 (nothing is left), or the freed water pulled together by two dense fields splatted every
+  substep (two 25 MB fields cost 165 ms of a 358 ms frame).
 - **Right:** each bubble an MPM water film three particles thick (`cell` 0.005), born by its own `emit` with an `init` on its sphere
   (a burst, then a keyed `rate` as it swells); one `snippet` (`phase: "velocity"`, `writes` with `"mat"`) is the gas: a damped spring
   to the radius (`k` 4000, `damp` 20), each gas pushing every film inside it outward, motion along the film damped (12), its thickness
   evened along `gridGrad(p.P)` (0.06); the pop a front `1.6 (t - tp)` of arc from one point: behind it a film inside a living neighbour
   becomes the neighbour's, the rest goes free with 1.6 m/s along the film as `p.mat = MAT_drops;` (gravity, and `gridGrad(p.P) * 0.15`).
   `mpm.materials`: `film` { `kind` "water", `tension` 0.5, `cohesion` 150, `friction` 0.6, `sticky` 0.12 } and `drops` (the same with
-  `tension` 2); draw `of` ["film", "drops"], `smooth` 3, `iso` 0.3, `relax` 8; `mpm.memory` 480; no dense field. A Final video of it:
-  `scene.caustics: false`.
-- **Why:** the films keep their small tension while the drops have their own (waters of different tension on one grid, sim.md (GreenLight Dash only));
-  400 ms after a 6 cm bubble pops its drops of 100+ particles are twice as round (0.41 against 0.24) and the film before the pop as smooth.
-  The grid's own mass replaces the fields' 50 MB, not their time (the sim frame at 6 s: 390 ms against
-  415 with the fields; 200 without any grid read). The globe's caustic does not show on a dark stage, and with it each motion-blurred Final frame
+  `tension` 2), two waters of their own tension (sim.md (GreenLight Dash only)); draw `of` ["film", "drops"], `smooth` 3, `iso` 0.3, `relax` 8; `mpm.memory` 480; no dense field. A Final video of it: `scene.caustics: false`.
+- **Why:** the grid's own mass replaces the fields' 50 MB, not their time (the sim frame at 6 s: 390 ms against 415 with the
+  fields; 200 without any grid read). The globe's caustic does not show on a dark stage, and with it each motion-blurred Final frame
   is 16 traces (222 s against 13 s a frame). `scene.warnings` says when `mpm.memory` runs out ("Raise mpm.memory to N").
 
-### A petal or a spathe of an imported flower that gives under a falling product
-- **Wrong:** the cloth given as its own triangles inline (`"mesh": { "positions", "indices" }`) with a plain material of its colour:
-  it has no uvs, so the flower's veins (its maps) are gone and it reads as a grey rubber sheet.
+### A soft part of an imported model that gives under a hit
+- **Wrong:** the part (a petal, a leaf, a strap, a flap) given to `cloth` as its own triangles inline (`"mesh": { "positions",
+  "indices" }`) with a plain material of its colour: it has no uvs, so its maps (a petal's veins) are gone and it reads as a grey
+  rubber sheet.
 - **Right:** `{ "op": "cloth", "mesh": "<the imported part's id>", "pin": [<the base's vertex indices>], "bend": 3, "density": 0.35 }`
   with its draw naming no `material` (`{ "set", "piece", "look": "mesh" }`); the part leaves the picture, the cloth stands in its place.
 - **Why:** a cloth made from an object keeps that object's corners, uvs and material, and holds the mesh's own folds at rest
   (sim.md (GreenLight Dash only)): untouched it reads as the part it was made from (veins, folds, white), and only what pushes it moves it.
+
+### Two sims in one shot, one of them missing from a farm render's first frames
+- **Wrong:** two gas sims that share a shot (a plume and a ground fog round it) with different `clip.preroll`: with the fog's at 5 s
+  and the plume's at 4.5 s, the farm's frames before 2 s came without the plume.
+- **Right:** the same `clip.preroll` on every sim of the shot (4.5 s on both).
+- **Why:** with one preroll both sims had their state on every frame of the farm's ranges, the first 2 s included.
+
+### A smoke column standing on a floor that particles land on
+- **Wrong:** a `smoke_column` with `at` at the floor's height in a sim that also has a floor collider there (a `particles` system
+  joined to it with `with` brings its `floor`): the smoke rises as a thin straight thread and no longer leans with its `wind`.
+- **Right:** put the column's `at` one `radius` above the floor (`"at": [x, floor + radius, z]`), so the gas's own ground is the
+  floor: the plume is the one it is alone, and the particles ride it and land downwind.
+- **Why:** the recipe sets the gas's ground a `radius` under `at`; a floor plane above that ground buries the lower part of the
+  source in a solid. With the plane 8.6 cm above the ground of a 10 cm source the plume lost its width and its lean; with the plane at
+  the ground the picture did not change.
+
+### Particles that should cast a shadow in the editor's preview
+- **Wrong:** judging a `particles` system's `shadows` (or any sim's) in the preview of a Scene without `"render": { "draftShadows":
+  true }`, or under a soft key: no light's shadow is drawn there at all, and a soft key blurs a 3 cm ball's shadow away.
+- **Right:** `rig.render.draftShadows: true` for the check (an export always has shadows), a shot that looks down at the floor,
+  and a key with `shadowSoftness` 0 to see where the shadows fall.
+- **Why:** with it on, a heap of balls darkened 3,892 pixels of a 836 × 469 preview (the floor, a box beside it and each other) by
+  up to 130 levels; with it off the two pictures differed in 13 pixels.
+
+### Smoke over filmed footage that slides against the floor
+- **Wrong:** a scene camera tracked frame to frame (each pose from the one before), its height set from the performer's feet, or two
+  solved cameras joined mid-shot: the small errors add up, and released smoke drifts against the filmed floor while the performer
+  still lines up with the plate.
+- **Right:** one global solve of the camera against floor points only (texture that moves with the floor plane: drop reflections,
+  shadows and walls), from frame pairs 1–24 frames apart, the lens's focal length fixed, no roll; then move the body along the camera
+  rays so a standing foot rests on the floor. Judge a floor point's error after 1 s, not after one frame.
+- **Why:** after 1 s, frame-to-frame cameras put a floor point 14.5–24.6 px off (median; up to 229 px in the worst seconds), the
+  floor-only solve 1.26 px. After one frame all were near 1 px (0.45 for the global solve), which is why the drift went unseen.
+
+### Thin dye spread wide that vanishes in blocks, or a farm range that starts mid-shot without its smoke
+- **Wrong:** a `gas.dye` whose thin haze spreads wide (a body emitting through a big box), split over farm pods or rendered from a
+  range that starts mid-shot: its sparse 8³ tiles drop the thin haze with straight, stepped edges, and a sim stepped forward to the
+  range's first frame keeps almost none of its dye (blocky stamps near the sources).
+- **Right:** each pass as one job from the sim's start on one pod; `"dye": { "tiles": "all" }` carries the dye in every tile and keeps
+  it, at 1.4× the seconds a frame.
+- **Why:** the haze beside a dancer lost 30 % between two frames with sparse tiles and about 2 % a frame with `tiles: "all"`; a pod
+  stepped 389 frames forward kept only stamps, while with `tiles: "all"` a 56-frame step forward matched the continuous frame (mean
+  added red 10.94 against 10.95). A dense, compact dye showed neither.
 
 ## Rendering and checking
 
@@ -251,6 +254,16 @@ chains its keys instead ([video-design.md](video-design.md#motion-grammar)).
   `{ "base": "#000000", "emission": "#ff0000", "emissionStrength": 3 }` and the same in green); render the object alone over a
   plain background, find both spheres in each frame, and solve the yaw from their horizontal offset through the camera's projection.
 - **Why:** a sphere 9 cm off the axis at 1.4 m moves about 6 px a degree: the turn reads to about 1.5°/s frame to frame.
+
+### Light that trembles on a dark glossy surface in a moving Final shot
+- **Wrong:** raising `spp` to 64–128 or turning `radianceCache` off because the clip trembles where a still looks clean, or judging
+  the trembling with the look's grain on.
+- **Right:** keep `spp` 32 and the cache; judge the clip at speed with `"grain": 0` in `look` (grain is new noise on every frame by
+  design); where it still trembles, give the camera's move more time: the trembling follows its speed.
+- **Why:** with the camera still, two Final frames are the same picture (0.03 levels apart); moving about a pixel a frame, each
+  pixel's samples land on a new spot and the denoiser's leftover blotches change every frame: under a metal cup on a dark coated
+  desk 1.7 levels of 34 a frame at 32 samples; four times the samples took a fifth off for 3.3× the time, the cache off nothing;
+  the push-in's slow start and end trembled a quarter of its fastest middle; grain 0.06 adds 0.5.
 
 ## Adding a note
 

@@ -7,7 +7,7 @@ are for a 1920-wide frame and scale with the render width.
 
 ```
 seam_check.py RENDER.mp4 [--project-json P.json] [--seams auto|f1,f2,…] [--out DIR]
-              [--anchor F:x,y,w,h …] [--mask x,y,w,h …] [--film-offset N] [--no-sheets]
+              [--anchor F:x,y,w,h …] [--mask x,y,w,h …] [--type F:SR-nn …] [--film-offset N] [--no-sheets]
 ```
 
 `--anchor` and `--mask` repeat. `--film-offset` is the film frame of the render's frame 0 (a range render), so the
@@ -49,6 +49,9 @@ flat graphic frames with too few corners, phase correlation is the fallback (pan
   tracked points), plus — with `--project-json` — every top-level layer boundary and cross-transition midpoint of the
   project (soft seams the histogram misses).
 - `--seams 120,348,…`: exact frames, in render frames.
+- `--type F:SR-nn` (repeatable): the join type your plan (`seams.md`) gives seam F. A type that turns the motion round
+  by design, SR-11 (depth swap: the old subject recedes, the new one rises), is not failed for its reversed direction:
+  that reads as a `WARN` naming the type, and you check it with its recipe's own test ([seam-recipes.md](seam-recipes.md#sr-11--depth-swap)).
 - Seams closer than 4 frames to the start or 3 to the end of the render are dropped.
 
 ## Verdict
@@ -57,7 +60,7 @@ flat graphic frames with too few corners, phase correlation is the fallback (pan
   `anchor_dx` in band; or a dissolve between two moving sides.
 - `WARN` — one number just outside its band (a ratio outside the band but within 0.5–3, peak ±3–4, dir_cos 0.4–0.7),
   or no move on either side and no anchor.
-- `FAIL` — reversed direction, stop_start, too_sharp, holds at the seam, ratio < 0.5 or > 3, peak beyond ±4 f, an
+- `FAIL` — reversed direction (except a seam given `--type SR-11`), stop_start, too_sharp, holds at the seam, ratio < 0.5 or > 3, peak beyond ±4 f, an
   `--anchor` outside its band.
 
 Each FAIL names the likely fix: re-solve the handles (ratio / peak), a landing or exit move (still side), a different

@@ -401,7 +401,6 @@ export default {
       layers.push({ ...pic.pic, box: pic.box, key: `card[${i}].end`, name: `Card ${i + 1}`, track: `card[${i}]`, freeStart: fs, trimEnd: r6(span),
         layerEffects: ex.mask.effects, ...fxOf({ translateZ: one(ex.Z), ...ex.mask.tracks(track) }) });
     }
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a card plays once (no loop yet).');
     // channels: per card its shadow, its fill, its picture (cards in index order: level cards paint in index order, as
     // MotionFast's stable sort); a track's layers stay in time order
     const rank = (ly) => { const m = /^card\[(\d+)\]\.[a-z]+(\.(shadow|fill))?$/.exec(ly.key); return Number(m[1]) * 3 + (m[3] === 'shadow' ? 0 : m[3] === 'fill' ? 1 : 2); };

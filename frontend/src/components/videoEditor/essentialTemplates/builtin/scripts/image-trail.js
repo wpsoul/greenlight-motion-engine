@@ -731,7 +731,6 @@ export default {
       layers.push(layer);
     });
     if (!layers.length) return { duration: D, layers: [{ key: 'empty', type: 'null', name: 'No cards' }], warnings: ['No card is dropped with these settings.'] };
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a card plays once (no loop yet).');
     return { duration: D, layers, warnings: [...new Set(warnings)] };
   },
 };

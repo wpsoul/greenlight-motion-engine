@@ -15,6 +15,7 @@
   - [Camera Motion Paths (`cameraPath` + `camPathT`)](#camera-motion-paths-camerapath--campatht)
   - [Depth of field](#depth-of-field) — per layer for flat layers, per pixel for model layers, the cyclorama and occluding plates
   - [Screen recordings' camera](#screen-recordings-camera)
+- [Multi-Camera (multiple camera angles on one timeline)](#multi-camera-multiple-camera-angles-on-one-timeline)
 - [A sequence's own camera](#a-sequences-own-camera)
 - [Smart Zoom — the camera's Zoom mode](#smart-zoom--the-cameras-zoom-mode)
 - [Drawn cursor](#drawn-cursor--a-screen-recording-with-no-cursor-in-its-picture)
@@ -33,6 +34,7 @@ Rules:
 
 - The camera lives on a channel marked `"kind": "camera"`. **A timeline may have at most one camera channel, and it must be LAST in its `channels` array** (the project's, and each sequence's for its own camera — see [A sequence's own camera](#a-sequences-own-camera)); channel order is z-order, so last renders highest. The editor re-pins it on every write and on load, so a project authored with the camera elsewhere is silently reordered — emit it last to avoid surprising diffs. Put several camera clips on it to chain moves; the clip under the playhead wins, and outside every camera clip the camera is neutral.
 - Camera clips are synthetic (no `url`) and are keyframed with their own property registry (below), using the ordinary `propertyKeyframes` shape: `position` 0–100 % of the clip, `value` a string.
+- **Camera easing:** use `Smooth` for eased camera moves (or `Apple Out` for a smooth landing, `Linear` for constant `camPathT` progress). Do **not** use `AE Smooth` on camera tracks — its steep mid-segment curve reads as a lurch on a camera.
 - Any channel can opt out with `"cameraLocked": true` — it renders exactly as if there were no camera (watermarks, fixed captions).
 - In a 3D Scene the Camera layer films the world, in every mode, depth of field included, unless the Scene names its own `rig.scene.camera`.
   One world metre is 1000 px; its targets can be Scene objects (`"@<id>"`); `POST /api/world3d/camera-layer` turns a camera written in
@@ -52,8 +54,8 @@ Rules:
         { "id": "camitem1", "clipId": "cam1", "trimStart": 0, "trimEnd": 6, "freeStart": 2.0,
           "propertyKeyframes": {
             "camZoom": [
-              { "position": 0,   "value": "1",    "easing": "AE Smooth" },
-              { "position": 100, "value": "1.28", "easing": "AE Smooth" }
+              { "position": 0,   "value": "1",    "easing": "Smooth" },
+              { "position": 100, "value": "1.28", "easing": "Smooth" }
             ]
           } }
       ] }
@@ -70,8 +72,9 @@ Every field below can be a **base value on the camera item** (`item.camAperture 
 | `camZoom` | × | `1` | Lens zoom about the frame centre. Magnifies every layer equally — parallax unchanged. |
 | `camX` | % of frame width | `0` | Positive pans the camera **right**, so content slides left. |
 | `camY` | % of frame height | `0` | Positive pans the camera **down**, so content slides up. |
+| `camShiftX` / `camShiftY` | % of frame width / height | `0` | Lens shift: the whole picture slides (+X left, +Y up, as Pan X / Pan Y move the comp plane) with no change of perspective — an off-centre vanishing point. Camera-locked layers stay put; a 3D Scene filmed by this camera slides with it (Draft and Final), and so does a Scene with its own camera that the Camera layer steers. Use it instead of `camX`/`camY` when the picture must move but nothing may separate by depth. |
 | `camRoll` | deg | `0` | Cants the horizon clockwise (dutch angle). On a camera that aims (a look-at, a path's target or tangent, a rig) it turns the aimed view about its own line of sight. |
-| `camDolly` | px | `0` | Moves the viewpoint in (positive) or out. Unlike `camZoom` this DOES change perspective — layers at different `panZ`/`translateZ` separate. |
+| `camDolly` | px | `0` | Moves the viewpoint in (positive) or out with **no ±3000 px cap** (unlimited travel for large 3D scenes and wide pullbacks). Unlike `camZoom` this DOES change perspective — layers at different `panZ`/`translateZ` separate. |
 | `camTiltX` / `camTiltY` | deg | `0` | Pitch / yaw, any angle. Past ±90° the camera orbits behind the comp plane and sees the layers from the back, mirrored. |
 | `camDofEnabled` | 0/1 | `0` | Depth-of-field master switch. |
 | `camFocusDistance` | px | `0` | Distance to the sharp plane. `0` = the comp plane (`(H/2)/tan(14°)`), so it survives a canvas resize. |
@@ -153,6 +156,47 @@ Depth of field is physical and needs `camDofEnabled: 1`. Each layer's circle of 
 #### Screen recordings' camera
 
 A screen recording gets a **Smart Zoom** camera, a clip named `Smart Zoom` (see [Smart Zoom](#smart-zoom--the-cameras-zoom-mode)). A recording's camera can instead be a clip named `Auto-zoom` with baked `camZoom`/`camX`/`camY` keys. So for "make the zoom less aggressive", change the Smart Zoom preset, or edit `camZoom` keys on an `Auto-zoom` clip. Never hunt for an adjustment layer.
+
+### Multi-Camera (multiple camera angles on one timeline)
+
+The single `"kind": "camera"` channel can hold **up to 24 named camera variants** (`cameras[]`) on the same timeline — e.g. `Wide`, `Close-up`, `Top-down`, `Orbit` — without duplicating the project or altering the timeline.
+
+- **Single-camera projects** keep plain `items` on the camera channel (no `cameras` or `activeCameraId` needed).
+- **Multi-camera projects** store `"activeCameraId"` and `"cameras": [{ "id", "name", "items" }, …]` on the `"kind": "camera"` channel. The active camera's `items` **must also live in `channel.items`** (always keep `channel.items` mirrored to the active entry in `channel.cameras[]`).
+- Each camera variant has its own full `items[]` list of camera clips (its own free keyframes, look-at, path, Camera Rig, Smart Zoom, and depth of field). Separate cameras may reference distinct `mediaType: "camera"` clips in `data.clips` (or share a clip id if their trim/keyframes live on distinct items).
+
+```jsonc
+{
+  "id": "ch-cam", "name": "Camera", "kind": "camera", "visible": true, "unsnapped": true,
+  "activeCameraId": "cam-wide",
+  "items": [ /* active camera's items (same array as cameras[0].items) */ ],
+  "cameras": [
+    {
+      "id": "cam-wide", "name": "Wide",
+      "items": [
+        { "id": "ci-wide", "clipId": "cam-clip-1", "trimStart": 0, "trimEnd": 6, "freeStart": 0,
+          "cameraMoveMode": "free", "cameraLookAt": "@hero", "camDolly": 400, "camZoom": 1.0 }
+      ]
+    },
+    {
+      "id": "cam-close", "name": "Close-up",
+      "items": [
+        { "id": "ci-close", "clipId": "cam-clip-2", "trimStart": 0, "trimEnd": 6, "freeStart": 0,
+          "cameraMoveMode": "free", "cameraLookAt": "@hero", "camDolly": 1250, "camZoom": 1.45,
+          "camDofEnabled": 1, "camFStop": 2.8, "cameraFocusOn": "@hero" }
+      ]
+    }
+  ]
+}
+```
+
+- **Switch active camera in the project:** update `activeCameraId` to the target camera's `id` and copy its `items` into `channel.items` before `PUT video-projects`.
+- **Render any camera non-destructively (`cameraOverride`):** pass `"cameraOverride": "<camera id or name>"` (matched by `id` or case-insensitive `name`; unknown value → `400`) on:
+  - `POST …/render-still` (check any camera angle without touching the saved project)
+  - `POST …/render-test` (time-estimate and preview frames from that angle)
+  - `POST …/render-onserver` and `POST …/render-onserver-job`
+  - `POST /api/render-farm/check`, `POST /api/render-farm/estimate`, and `POST /api/render-farm/jobs`
+- **Render multiple cameras into separate videos:** iterate over `cameraChannel.cameras` and run one render job per camera **sequentially** (wait for each job to finish before starting the next on the same project — never run concurrent local or farm render jobs on the same project), passing `"cameraOverride": cam.id` and a distinct `"fileName": "<project> - <cam.name>"` for each angle.
 
 ### A sequence's own camera
 
@@ -264,8 +308,8 @@ Global JSON files under `media/camera-presets/` — a separate directory from `v
 ```json
 { "version": 1, "kind": "ve-camera-preset", "name": "Slow reveal", "duration": 4.0,
   "keyframes": [
-    { "position": 0,   "easing": "AE Smooth", "properties": { "camZoom": "1.6", "camY": "-8" } },
-    { "position": 100, "easing": "AE Smooth", "properties": { "camZoom": "1",   "camY": "0"  } }
+    { "position": 0,   "easing": "Apple Out", "properties": { "camZoom": "1.6", "camY": "-8" } },
+    { "position": 100, "easing": "Smooth",    "properties": { "camZoom": "1",   "camY": "0"  } }
   ],
   "base": { "camDofEnabled": 1, "camAperture": 40, "camFocusWidth": 35 } }
 ```
@@ -395,7 +439,7 @@ are px round it: `radius` 1800 is 1.8 m, `height` 400 is 0.4 m above it, `startA
 ] }
 ```
 
-`Linear` progress gives constant speed along the move, which is what the editor itself writes; an eased progress (`"Smooth"`, `"AE Smooth"`) makes the camera crawl at both ends, so use one only when that slow start and landing is the intent. A key without a numeric `position` is dropped when the project loads, which leaves the rig frozen exactly as if no track had been sent.
+`Linear` progress gives constant speed along the move, which is what the editor itself writes; an eased progress (`"Smooth"`, or `"Apple Out"` for a smooth landing) slows the ends, so use one only when that start/landing is the intent (avoid `"AE Smooth"` on camera tracks). A key without a numeric `position` is dropped when the project loads, which leaves the rig frozen exactly as if no track had been sent.
 
 **`aim` picks what the camera faces.** `"center"` (the default, also when the key is absent) aims at the point the rig is built around — the comp centre, or the followed layer for `follow`. `"path"` faces the direction of travel. It suits moves that travel toward or past the subject (`pushIn`, `dolly`, `crane`, `truck`); on an `orbit` or `spiral` it looks along the circle, roughly 90° away from the subject. A rig that does not move (zero `sweep`/`distance`, a `handheld` with `amplitude` 0) keeps the centre aim. `aim` is a choice about the shot's framing, not part of a preset: keep the current value when emitting a preset over an existing rig, as with `targets`.
 

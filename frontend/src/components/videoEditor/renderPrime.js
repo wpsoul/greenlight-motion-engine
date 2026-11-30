@@ -50,3 +50,30 @@ export async function primeRounds({ capture, times, pending, settled, worldSettl
   }
   return { stamp: stamp(), captures, quick };
 }
+
+// ── (warmfix) what the prime rounds do to a Scene's world ──
+// The world holds ONE Scene layer's scene. The prime captures at each 3D layer's first frame (model3dPrimeTimes) built it for every
+// Scene layer in the range in turn, and each capture's restore of the playhead built the playhead's layer again: on a fresh page 13 builds
+// before the first frame of a 4-layer film, 6 before a 2-frame farm chunk in a later layer (warmupBuilds.test.mjs; on a RunPod A40 such a
+// chunk's first frame came 3 to 5 s later). None of them was used by a frame: the rounds end on the range's first time (above), and a
+// later Scene layer's world is built at its cut by the frame that shows it, which waits for that build, its sky measure, its meter and its
+// sims before it draws or traces (world3dLayer.js settleWorldFrameNow). So during the rounds the world is held on the first Scene layer they
+// draw (the range's first Scene frame: the times go in order); the model layers, a legacy Rig's environment and 3D text, which load
+// lazily on their first draw and are what the rounds exist for, are drawn at every time as before.
+// A farm chunk that follows the pod's last frame in the same Scene layer keeps that frame's world, and with it Steady's history, as the
+// farm means it to (worker.mjs runupFor sends it no run-up frames); the restore's rebuild had started that history again.
+
+/** The world's hold for one warm-up (world3dLayer.holdWorldForWarmup). */
+export const createWorldHold = () => ({ item: undefined });
+
+/** Whether the world may build and draw Scene layer `item` under `hold`: the first layer asked becomes the held one; another is refused
+ *  (the capture draws no world). No hold: always. */
+export function worldHoldAllows(hold, item) {
+  if (!hold) return true;
+  if (hold.item === undefined) { hold.item = item; return true; }
+  return hold.item === item;
+}
+
+/** Whether a capture draws the playhead's frame again once taken (exporter.js captureFrameAtTime): a still asked for does, for the person
+ *  looking; a warm-up's prime capture does not, since the next step (another capture, the render's first frame) draws its own. */
+export const captureRestoresPlayhead = (opts) => !opts?.prime;

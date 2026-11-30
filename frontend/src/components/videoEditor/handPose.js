@@ -256,6 +256,9 @@ function tokenizeBoneName(name) {
 function parseFingerToken(name) {
   const raw = String(name);
   const tokensAll = tokenizeBoneName(raw);
+  if (tokensAll.includes('toe') || tokensAll.includes('toes') || tokensAll.includes('foot') || /(?:toe|foot)/i.test(raw)) {
+    return { finger: null, isTip: false, order: 0, isMetacarpal: false };
+  }
   const lastTok = tokensAll[tokensAll.length - 1];
   const isTip = /(?:[._:-](?:end|tip|nub))$/i.test(raw)
     || /(Thumb|Index|Middle|Ring|Pinky|Little)\d*(?:[._:-])?(?:Tip|End|Nub)(?:[._:-]?[LR])?$/i.test(raw)
@@ -318,12 +321,39 @@ function commonAncestor(nodes, rigRoot) {
   return lca;
 }
 
+function isRigMechanismBoneName(name) {
+  const s = String(name || '');
+  return /^(?:mch|org|vis|wgt)[-_.:]/i.test(s)
+    || /(?:_master|_drv|_tweak|_ik)(?:[._:-]?(?:[LR]|\d+))*$/i.test(s);
+}
+
+function isDefBoneName(name) {
+  return /^def[-_.:]/i.test(String(name || ''));
+}
+
 function trimChainToPhalanges(rig, entries, finger) {
   if (!entries.length) return [];
   // Sort parent-to-child (depth first, then parsed phalanx order)
   const sorted = [...entries].sort((a, b) => depthInRig(rig, a.node) - depthInRig(rig, b.node) || a.order - b.order);
   const active = sorted.filter((e) => !e.isTip);
   let list = active.length ? active : sorted;
+
+  // Exclude Rigify/control mechanism duplicates (ORG-, MCH-, WGT-, _master, _tweak, _ik) when real bones exist
+  const nonMech = list.filter((e) => !isRigMechanismBoneName(e.node.name));
+  if (nonMech.length) list = nonMech;
+
+  // When parallel rig hierarchies exist (e.g. Rigify DEF-f_index.* alongside unskinned control f_index.*),
+  // prefer skinned deform bones or explicit DEF-* bones.
+  const hasSkin = skinnedMeshesOf(rig).length > 0;
+  if (hasSkin && list.length > 3) {
+    const skinned = list.filter((e) => boneHasSkinWeight(rig, e.node));
+    if (skinned.length >= 2) list = skinned;
+  }
+  if (list.length > 3) {
+    const defOnly = list.filter((e) => isDefBoneName(e.node.name));
+    if (defOnly.length >= 2) list = defOnly;
+  }
+
   // Drop explicit metacarpal / 0 bone on non-thumb fingers when >= 4 bones exist
   if (list.length >= 4 && finger !== 'thumb' && (list[0].isMetacarpal || list[0].order === 0)) {
     list = list.slice(1);
@@ -331,7 +361,6 @@ function trimChainToPhalanges(rig, entries, finger) {
   // Drop Mixamo-style unskinned 4th nub leaf when 4 bones exist
   if (list.length >= 4) {
     const last = list[list.length - 1].node;
-    const hasSkin = skinnedMeshesOf(rig).length > 0;
     const leaf = last.children.filter((c) => !parseFingerToken(c.name).isTip).length === 0;
     if (leaf && (!hasSkin || !boneHasSkinWeight(rig, last))) list = list.slice(0, -1);
   }
@@ -480,8 +509,19 @@ export function findHandBones(rig, side = null) {
   const fingerRoots = FINGER_NAMES.map((f) => fingers[f][0]).filter(Boolean);
   const lca = commonAncestor(fingerRoots, rig.root);
 
-  // Candidate wrist/hand/palm bones (excluding finger bones)
-  const nonFinger = parsed.filter((e) => !e.finger && !e.isTip && (!effectiveSide ? !anySidedFingers || e.side === null : e.side === effectiveSide || (!anySidedFingers && e.side === null)));
+  // Candidate wrist/hand/palm bones (excluding finger bones), ranked so ancestors of discovered fingers and DEF-/skinned bones beat ORG-/MCH-/IK widgets
+  const hasSkin = skinnedMeshesOf(rig).length > 0;
+  const rankHandCand = (n) => {
+    let score = 0;
+    if (fingerRoots.length && fingerRoots.some((fr) => isAncestorOf(n, fr, rig.root))) score += 100;
+    if (!isRigMechanismBoneName(n.name)) score += 20;
+    if (hasSkin && boneHasSkinWeight(rig, n)) score += 10;
+    if (isDefBoneName(n.name)) score += 5;
+    return score;
+  };
+  const nonFinger = parsed
+    .filter((e) => !e.finger && !e.isTip && (!effectiveSide ? !anySidedFingers || e.side === null : e.side === effectiveSide || (!anySidedFingers && e.side === null)))
+    .sort((a, b) => rankHandCand(b.node) - rankHandCand(a.node));
   const isPalmName = (s) => /palm/i.test(s) && !/palm[._-]?\d+$/i.test(s.replace(/([._-][LR]|L|R)$/i, ''));
   const wristCand = nonFinger.find((e) => /wrist/i.test(e.node.name))?.node || null;
   const handCand = nonFinger.find((e) => /hand/i.test(e.node.name))?.node || null;
@@ -1653,18 +1693,20 @@ export function resolveModelTarget(ref, entries, channels = null, metresToSpace 
   return { itemId, entry, node, matrix: m, point: new THREE.Vector3().setFromMatrixPosition(m) };
 }
 
-/** Build an OBB shape descriptor `{ box, matrix, inverseMatrix }` for a loaded model entry in editor space. */
-export function modelBoxShape(entry) {
+/** Build an OBB shape descriptor `{ box, matrix, inverseMatrix }` for a loaded model entry (or a named `boneName` sub-node) in editor space. */
+export function modelBoxShape(entry, boneName = null) {
   if (!entry) return null;
-  const root = entry.root || entry.inner;
-  if (!root) return null;
-  if (root.parent) root.parent.updateWorldMatrix(true, false);
-  root.updateWorldMatrix(true);
-  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const fullRoot = entry.root || entry.inner;
+  if (!fullRoot) return null;
+  if (fullRoot.parent) fullRoot.parent.updateWorldMatrix(true, false);
+  fullRoot.updateWorldMatrix(true, true);
+  const scopeRoot = boneName ? findNodeInModel(fullRoot, boneName) : fullRoot;
+  if (!scopeRoot) return null;
+  const invRoot = new THREE.Matrix4().copy(scopeRoot.matrixWorld).invert();
   const box = new THREE.Box3();
   const mRel = new THREE.Matrix4();
   const bTmp = new THREE.Box3();
-  root.traverse((o) => {
+  scopeRoot.traverse((o) => {
     if (!o.isMesh || o.visible === false || o.userData?.catcher || o.userData?.layerTwin) return;
     if (o.isSkinnedMesh && o.boundingBox && !o.boundingBox.isEmpty()) {
       mRel.multiplyMatrices(invRoot, o.matrixWorld);
@@ -1681,11 +1723,11 @@ export function modelBoxShape(entry) {
       box.union(bTmp);
     }
   });
-  if (box.isEmpty() && entry.box) box.copy(entry.box);
+  if (box.isEmpty() && !boneName && entry.box) box.copy(entry.box);
   if (box.isEmpty()) return null;
   const rootMat = entry.heldDelta
-    ? new THREE.Matrix4().multiplyMatrices(entry.heldDelta, root.matrixWorld)
-    : root.matrixWorld.clone();
+    ? new THREE.Matrix4().multiplyMatrices(entry.heldDelta, scopeRoot.matrixWorld)
+    : scopeRoot.matrixWorld.clone();
   return {
     box,
     matrix: rootMat,
@@ -1800,7 +1842,13 @@ export function orderModelPoses(pending, channels = null) {
           }
           continue;
         }
-        const candidates = [c.target, c.pole, c.object, ...(Array.isArray(c.path) ? c.path : []), c.orient?.aim];
+        const keyCandidates = [
+          ...(Array.isArray(c.keys?.target) ? c.keys.target.map((k) => k?.v) : []),
+          ...(Array.isArray(c.keys?.pole) ? c.keys.pole.map((k) => k?.v) : []),
+          ...(Array.isArray(c.keys?.object) ? c.keys.object.map((k) => k?.v) : []),
+          ...(Array.isArray(c.keys?.orient) ? c.keys.orient.map((k) => k?.v?.aim) : []),
+        ];
+        const candidates = [c.target, c.pole, c.object, ...(Array.isArray(c.path) ? c.path : []), c.orient?.aim, ...keyCandidates];
         for (const cand of candidates) {
           const ti = refIdx(cand);
           if (ti !== undefined && ti !== i) reads[i].add(ti);

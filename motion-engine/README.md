@@ -17,26 +17,26 @@ The agent writes the video as data: a `project.json` and its files. The engine t
 ## Quick start
 
 ```bash
-npx greenlight-motion@0.5.9 doctor          # Node 18+, Chrome or Edge, WebGPU, H.264: what's missing and how to fix it
-npx greenlight-motion@0.5.9 init my-video   # a working starter: index.html, project.json, assets/
+npx greenlight-motion@0.6.0 doctor          # Node 18+, Chrome or Edge, WebGPU, H.264: what's missing and how to fix it
+npx greenlight-motion@0.6.0 init my-video   # a working starter: index.html, project.json, assets/
 # edit my-video/project.json, put pictures / video / sound in my-video/assets/
 # or: write my-video/script.json (a scene script, skill/references/scene-script.md), then
-npx greenlight-motion@0.5.9 script my-video # script.json → project.json with the Video Editor's own presets
-npx greenlight-motion@0.5.9 check my-video  # what to fix: missing files, template mistakes, blank frames, broken plugins
-npx greenlight-motion@0.5.9 stills my-video # frames + a labelled contact sheet, to look at
-npx greenlight-motion@0.5.9 render my-video --fps 60 --motion-blur
-npx greenlight-motion@0.5.9 pack my-video   # everything in ONE html file
-npx greenlight-motion@0.5.9 pack my-video --glvideo   # ONE .glvideo: double-clicked, it opens in GreenLight Dash
+npx greenlight-motion@0.6.0 script my-video # script.json → project.json with the Video Editor's own presets
+npx greenlight-motion@0.6.0 check my-video  # what to fix: missing files, template mistakes, blank frames, broken plugins
+npx greenlight-motion@0.6.0 stills my-video # frames + a labelled contact sheet, to look at
+npx greenlight-motion@0.6.0 render my-video --fps 60 --motion-blur
+npx greenlight-motion@0.6.0 pack my-video   # everything in ONE html file
+npx greenlight-motion@0.6.0 pack my-video --glvideo   # ONE .glvideo: double-clicked, it opens in GreenLight Dash
 ```
 
 For the user's review, on this computer only (127.0.0.1):
 
 ```bash
-npx greenlight-motion@0.5.9 review my-video          # the page with Edit, Notes and Highlight for one film; Save for
+npx greenlight-motion@0.6.0 review my-video          # the page with Edit, Notes and Highlight for one film; Save for
                                                      # agent writes my-video/review/ (NOTES.md, notes.json, pictures)
-npx greenlight-motion@0.5.9 review v1 v2 v3 --titles "Bold,Calm,Neon"   # ONE page for several versions: Notes,
+npx greenlight-motion@0.6.0 review v1 v2 v3 --titles "Bold,Calm,Neon"   # ONE page for several versions: Notes,
                                                      # Highlight and a Pick across them; Save writes v1/review/ (NOTES.md)
-npx greenlight-motion@0.5.9 pick stills/             # choose among generated pictures (stills/<frame>/*.png):
+npx greenlight-motion@0.6.0 pick stills/             # choose among generated pictures (stills/<frame>/*.png):
                                                      # a take and extras per frame; Save writes stills/PICKS.md
 ```
 
@@ -77,11 +77,11 @@ Setup for each agent is in the
 
   For Codex, copy it to `~/.agents/skills/greenlight-motion` instead.
 
-**The free film workflow.** The plugin also connects GreenLight's workflows server, `greenlight`
-(`https://mcp.greenlightdash.pro/mcp`). A video you ask for in your own words then runs as the free **Motion Design ▸
-Custom** workflow: its steps come from the server and drive this CLI, and the agent stops for your OK where the
-workflow asks for it. No account and no sign-in. Only the PRO templates on the same server (Feature Overview, Logo
-animation …) ask you to sign in, once, with a GreenLight Dash PRO account. With only the skill, add the server by hand:
+**Optional guided film workflows.** The plugin also connects GreenLight's workflows server, `greenlight`
+(`https://mcp.greenlightdash.pro/mcp`). By default the agent builds and edits directly with the CLI following
+`skill/references/video-design.md`. When you explicitly ask for a guided multi-step film workflow, it can run the free
+**Motion Design ▸ Custom** workflow (no account and no sign-in); PRO templates on the same server (Feature Overview,
+Logo animation …) ask you to sign in once with a GreenLight Dash PRO account. With only the skill, add the server by hand:
 
 ```bash
 claude mcp add --transport http greenlight https://mcp.greenlightdash.pro/mcp   # Claude Code, then a new session
@@ -94,7 +94,7 @@ The engine is one classic script, so it runs from a double-clicked file, a CDN o
 
 ```html
 <div id="app"></div>
-<script src="https://cdn.jsdelivr.net/npm/greenlight-motion@0.5.9/dist/greenlight-motion.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/greenlight-motion@0.6.0/dist/greenlight-motion.js"></script>
 <script>
   GreenLightMotion.mountStudio(document.getElementById('app'), {
     project: { /* project.json */ },
@@ -179,6 +179,13 @@ A project made here opens in the desktop editor for full editing: the page's **O
 Dash** imports it as a new project. The editor's **Export for agents** works the other way: one
 `.glvideo` file to open in a Claude chat, or a ready folder with this page for an agent. MotionFast templates and effect packages with their own image or video files
 play in GreenLight Dash only. The page shows such layers but leaves them out.
+
+## What's new in 0.5.10
+
+- **Direct editing & opt-in workflows:** `skill/SKILL.md` now leads with `Design rules (read first)` (`video-design.md`)
+  and builds/edits directly via the CLI by default; the guided `motion-film / custom` workflow runs on explicit request.
+- The Video Editor of GreenLight Dash 16.7.6: unlimited camera dolly distance and Rigify split-twist IK / sub-node OBBs
+  for 3D character poses.
 
 ## What's new in 0.5.9
 

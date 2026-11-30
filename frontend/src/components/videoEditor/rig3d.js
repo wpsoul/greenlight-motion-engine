@@ -24,6 +24,7 @@
 import { isText3dLayer } from './text3d.js';
 import { ANIMATED_KEYABLE, ANIMATED_PANEL, ANIMATED_NAMES, ANIMATED_LIBRARY } from '../../world3d/render/animatedMaterials.js';
 import { DENOISE_LOOKS } from '../../world3d/render/denoiseLook.js';
+import { PARTICLE_KF_CHANS, PARTICLE_KF_SCOPE, findSceneParticles, isParticleKfScope, keyableParticleIds, particleChanValue, particleKfScope, setParticleChan } from './worldParticles.js';
 
 // ── Timeline identity ───────────────────────────────────────────────────────
 // Mirrors CAMERA_MEDIA_TYPE / CAMERA_CHANNEL_KIND in projectCamera.js. Unlike the
@@ -334,6 +335,65 @@ export function resolveEnvUrl(env) {
   if (e.source === 'custom') return typeof e.url === 'string' && e.url ? e.url : null;
   const preset = str(e.preset, ENV_DEFAULTS.preset);
   return `/hdr/${preset}.hdr`;
+}
+
+// The keys of a world Scene's own `scene.env` (an agent writes them) that take the Rig panel's environment's place: worldSceneFromRig
+// merges `scene.env` over `rig.env`, so while any is there the panel's Source / Map / Tint / Intensity / Rotation do nothing for it.
+// `background`, `opaque` and `view` are what the frame shows where no object is, not the light: they stay with the scene.
+export const SCENE_ENV_LIGHT_KEYS = Object.freeze(['hdri', 'sky', 'flat', 'intensity', 'rotation', 'rotationX', 'rotationZ', 'tint', 'keyDir']);
+
+/** The world Scene's own environment, when it lights the set in the Rig panel's place (the panel shows Source "Agentic"); else null. */
+export function sceneEnvOverride(rig) {
+  if (!rigUsesWorld(rig)) return null;
+  const own = rig?.scene?.env;
+  if (!own || typeof own !== 'object') return null;
+  const keys = SCENE_ENV_LIGHT_KEYS.filter((k) => own[k] !== undefined && own[k] !== null && own[k] !== false);
+  return keys.length ? { env: own, keys } : null;
+}
+
+/** A preset id for an /hdr/<preset>.hdr URL, or null. */
+function presetOfUrl(url) {
+  const m = typeof url === 'string' ? /^\/hdr\/([^/]+)\.hdr$/.exec(url) : null;
+  return m && ENV_PRESETS.some((p) => p.id === m[1]) ? m[1] : null;
+}
+
+/**
+ * Hands the environment back from the Scene's own (Source "Agentic") to the Rig panel, as `source` (preset / custom / none).
+ * The panel picks up where the agent left it: its map (a bundled preset or the file), strength, turn and tint, so choosing a
+ * source changes only what it says. Returns a NEW rig; `background`, `opaque` and `view` stay on the scene.
+ */
+export function releaseSceneEnv(rig, source) {
+  const r = rig && typeof rig === 'object' ? rig : {};
+  const own = r.scene?.env && typeof r.scene.env === 'object' ? r.scene.env : {};
+  const env = { ...normalizeEnv(r.env), source: pick(source, ENV_SOURCES, 'preset') };
+  if (typeof own.hdri === 'string' && own.hdri) {
+    const preset = presetOfUrl(own.hdri);
+    if (preset) env.preset = preset;
+    else env.url = own.hdri;
+  }
+  if (env.source === 'custom' && !env.url && typeof own.hdri === 'string' && own.hdri) env.url = own.hdri;
+  if (Number.isFinite(own.intensity)) env.intensity = num(own.intensity, env.intensity, 0, 5);
+  if (Number.isFinite(own.rotation)) env.rotY = num(own.rotation, env.rotY, -360, 360);
+  if (Number.isFinite(own.rotationX)) env.rotX = num(own.rotationX, env.rotX, -360, 360);
+  if (Number.isFinite(own.rotationZ)) env.rotZ = num(own.rotationZ, env.rotZ, -360, 360);
+  if (typeof own.tint === 'string') env.tint = color(own.tint, '#ffffff');
+  const savedEnv = Object.fromEntries(Object.entries(own).filter(([k]) => SCENE_ENV_LIGHT_KEYS.includes(k)));
+  const keptEnv = Object.fromEntries(Object.entries(own).filter(([k]) => !SCENE_ENV_LIGHT_KEYS.includes(k)));
+  const scene = { ...r.scene };
+  if (Object.keys(savedEnv).length) scene._savedEnv = savedEnv;
+  if (Object.keys(keptEnv).length) scene.env = keptEnv;
+  else delete scene.env;
+  return { ...r, env: normalizeEnv(env), scene };
+}
+
+/** Restores a scene's original Agentic `scene.env` lighting keys after the user switched to Preset/File/None. */
+export function restoreSceneEnv(rig) {
+  const r = rig && typeof rig === 'object' ? rig : {};
+  const saved = r.scene?._savedEnv;
+  if (!saved || typeof saved !== 'object') return r;
+  const { _savedEnv, ...restScene } = r.scene;
+  const mergedEnv = { ...(restScene.env && typeof restScene.env === 'object' ? restScene.env : {}), ...saved };
+  return { ...r, scene: { ...restScene, env: mergedEnv } };
 }
 
 export const SHADOW_DEFAULTS = Object.freeze({ mode: 'map', maxCasters: 2 });
@@ -751,6 +811,10 @@ export function isCameraBaked3dPlate(clip, item = null) {
 //
 // `entries` are { startTime, endTime, rig } in seconds, any order.
 
+// (cutfix) how close a time and a cut must be to be the same instant: the timeline lays its items out in floats (0.2 + 0.1 is
+// 0.30000000000000004 while frame 3 at 10 fps is 0.3), as shutterHold.js resolveActiveIndex's EPS for the 2D clips
+const CUT_EPS = 1e-6;
+
 export function resolveRigAt(entries, time) {
   if (!Array.isArray(entries) || entries.length === 0) return null;
   const t = Number.isFinite(time) ? time : 0;
@@ -760,7 +824,7 @@ export function resolveRigAt(entries, time) {
     if (!e) continue;
     const start = num(e.startTime, 0, -Infinity, Infinity);
     const end = num(e.endTime, start, -Infinity, Infinity);
-    if (t >= start && t <= end) return e;
+    if (t >= start && t <= end) return Math.abs(end - t) <= CUT_EPS ? (layerStartingAt(entries, e, t) || e) : e;
     const gap = t < start ? start - t : t - end;
     // Ties go to the earlier clip, so the fallback is stable rather than depending
     // on array order.
@@ -770,6 +834,23 @@ export function resolveRigAt(entries, time) {
     }
   }
   return nearest;
+}
+
+/**
+ * (cutfix) A time exactly on a cut belongs to the Scene layer that starts there, as a 2D clip's does (shutterHold.js resolveActiveIndex:
+ * "bias toward the incoming clip at an exact boundary"): the layer, other than `ending` (which ends at `t`), that starts at `t` and runs on
+ * past it, or null. It was the layer that ended there: the first frame after every cut that falls on a frame (Scene layers cut at
+ * 0.1 s steps at 10 fps) showed the Scene layer before it, its lights and look, in renders, stills, the preview and a render farm's plan,
+ * while the 2D layers over it had already cut.
+ */
+function layerStartingAt(entries, ending, t) {
+  for (const e of entries) {
+    if (!e || e === ending) continue;
+    const start = num(e.startTime, 0, -Infinity, Infinity);
+    const end = num(e.endTime, start, -Infinity, Infinity);
+    if (Math.abs(start - t) <= CUT_EPS && end > t + CUT_EPS) return e;
+  }
+  return null;
 }
 
 /**
@@ -886,7 +967,7 @@ export function parseRigKfKey(key) {
   const scope = body.slice(0, sep);
   const chan = body.slice(sep + 1);
   if (!chan || chan.includes(':')) return null;
-  if (scope !== RIG_KF_SCOPE_CYC && scope !== RIG_KF_SCOPE_ENV && !isValidLid(scope) && !(isGraphScope(scope) && !isColor)) return null;
+  if (scope !== RIG_KF_SCOPE_CYC && scope !== RIG_KF_SCOPE_ENV && !isValidLid(scope) && !((isGraphScope(scope) || isParticleKfScope(scope)) && !isColor)) return null;
   return { scope, chan, color: isColor };
 }
 
@@ -955,6 +1036,8 @@ export function rigKfKeysFor(rig) {
   keys.add(rigColorKfKey(RIG_KF_SCOPE_CYC));
   for (const chan of Object.keys(ENV_KF_CHANS)) keys.add(rigKfKey(RIG_KF_SCOPE_ENV, chan));
   for (const id of graphMaterialIds(r)) for (const chan of Object.keys(animatedGraphOf(r, id).keyable)) keys.add(rigKfKey(`${RIG_KF_SCOPE_GRAPH}${id}`, chan));
+  // (particles3d) each particle system's keyable numbers (worldParticles.js)
+  for (const id of keyableParticleIds(r)) for (const chan of Object.keys(PARTICLE_KF_CHANS)) keys.add(rigKfKey(particleKfScope(id), chan));
   return keys;
 }
 
@@ -984,6 +1067,7 @@ export function applyRigKeyframes(rig, values) {
   let cycDirty = false;
   let envDirty = false;
   let materials = null;   // (matpack) the Scene's materials, copied lazily, each keyed graph its own copy
+  let particleRig = null; // (particles3d) the rig with particle numbers written, when a value names one
 
   for (const [key, value] of entries) {
     const parsed = parseRigKfKey(key);
@@ -998,6 +1082,13 @@ export function applyRigKeyframes(rig, values) {
       materials ||= { ...r.scene.materials };
       const mat = materials[id];
       materials[id] = { ...mat, graph: { ...(mat.graph && typeof mat.graph === 'object' ? mat.graph : found.graph), [chan]: num(value, found.graph[chan] ?? meta.default, meta.min, meta.max) } };
+      continue;
+    }
+
+    if (isParticleKfScope(scope)) {
+      // (particles3d) a particle system's number, written as it rests. A frame never comes here for these: a sim takes its whole curve
+      // as keys (worldParticles.js bakeParticleTracks), and engine/frameQueries.js leaves these tracks out of a frame's values.
+      particleRig = setParticleChan(particleRig || r, scope.slice(PARTICLE_KF_SCOPE.length), chan, value);
       continue;
     }
 
@@ -1036,13 +1127,14 @@ export function applyRigKeyframes(rig, values) {
     lights[idx][chan] = num(value, lights[idx][chan], meta.min, meta.max);
   }
 
-  if (!lights && !cycDirty && !envDirty && !materials) return r;
+  const sims = particleRig && particleRig !== r ? particleRig.scene?.sims : null;
+  if (!lights && !cycDirty && !envDirty && !materials && !sims) return r;
   return {
     ...r,
     ...(lights ? { lights } : {}),
     ...(cycDirty ? { cyclorama: cyc } : {}),
     ...(envDirty ? { env } : {}),
-    ...(materials ? { scene: { ...r.scene, materials } } : {}),
+    ...(materials || sims ? { scene: { ...r.scene, ...(materials ? { materials } : {}), ...(sims ? { sims } : {}) } } : {}),
   };
 }
 
@@ -1114,6 +1206,14 @@ export function buildRigKfPropsFor(rig) {
         { neutral: graph[chan] ?? meta.default ?? 0, unit: '', min: meta.min, max: meta.max, step: chanStep(meta) });
     }
   }
+  // (particles3d) each particle system: the numbers its sim reads every step
+  for (const id of keyableParticleIds(r)) {
+    const group = findSceneParticles(r, id)?.sim?.name || id;
+    for (const [chan, meta] of Object.entries(PARTICLE_KF_CHANS)) {
+      push(rigKfKey(particleKfScope(id), chan), group, `${group} · ${meta.label}`,
+        { neutral: particleChanValue(r, id, chan) ?? 0, unit: meta.unit, min: meta.min, max: meta.max, step: meta.step });
+    }
+  }
   return out;
 }
 
@@ -1137,6 +1237,7 @@ export function rigKfBaseValue(rig, key) {
     const found = animatedGraphOf(r, scope.slice(RIG_KF_SCOPE_GRAPH.length));
     return found ? (found.graph[chan] ?? found.keyable[chan]?.default) : undefined;
   }
+  if (isParticleKfScope(scope)) return particleChanValue(r, scope.slice(PARTICLE_KF_SCOPE.length), chan);
   if (scope === RIG_KF_SCOPE_CYC) {
     if (colorTrack) return cycSurfaceColor(r.cyclorama.material);
     if (chan === 'opacity') return r.cyclorama.material.opacity;

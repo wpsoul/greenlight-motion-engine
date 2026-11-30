@@ -5,7 +5,7 @@ import {
 } from './projectCamera';
 import { cameraRigFromEndpoint, normalizeCameraRig, rigToWorld, sampleCameraRig, worldToRig } from './cameraRig';
 import {
-  cameraMoveUpdates, dragPathTangent, moveFreeKeys, movePathPoints, propsForWorld,
+  cameraMoveUpdates, dragPathTangent, moveFreeKeys, movePathPoints, propsForWorld, rotateFreeKeys, rotateInPlace,
 } from './cameraPathCapture';
 
 /*
@@ -13,7 +13,8 @@ import {
  * evaluators the renderer uses. Points move like they do in the 3D world view: click selects, Shift / ⌘ / Ctrl adds or
  * drops, a press also jumps the playhead to that key so the preview shows the frame being edited, arrows lock an axis,
  * the square slides along the floor, a lone point shows its tangents (Alt breaks the pair), empty space turns the map.
- * The gizmo's rotate and scale live in the 3D view only.
+ * A Free camera's gizmo also rotates (the switch in the map's corner): three rings, one per rotation track, that turn
+ * the camera in place. Scale lives in the 3D view only.
  *
  * Everything a drag needs is in the frame frame3D builds, and a drag holds on to that frame, so the map can't refit
  * under the pointer. Writes are absolute from a snapshot taken at the press.
@@ -183,8 +184,98 @@ function Gizmo({ fr, at }) {
   );
 }
 
+// The rotation tracks and their rings. Pose = Rz(roll) · Ry(tiltY) · Rx(tiltX) (cameraForward), so the rings are a
+// gimbal: Z is the world's, Y turns with the roll, X with roll and tilt Y. A track's +1° is +1° about its ring's axis.
+const RINGS = [
+  { key: 'x', prop: 'camTiltX', color: AXES.x.color, label: 'Tilt X' },
+  { key: 'y', prop: 'camTiltY', color: AXES.y.color, label: 'Tilt Y' },
+  { key: 'z', prop: 'camRoll', color: AXES.z.color, label: 'Roll' },
+];
+const RING_PX = 17;
+const RING_STEPS = 48;
+
+function ringAxes(pose) {
+  const d = Math.PI / 180;
+  const qz = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (Number(pose?.camRoll) || 0) * d);
+  const qzy = qz.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (Number(pose?.camTiltY) || 0) * d));
+  const v = (a, q) => { const r = new THREE.Vector3(...a).applyQuaternion(q); return { x: r.x, y: r.y, z: r.z }; };
+  return { x: v([1, 0, 0], qzy), y: v([0, 1, 0], qz), z: { x: 0, y: 0, z: 1 } };
+}
+
+/** One ring as world points around `at`, radius in world units, angle t → point. */
+function ringPoint(at, axis, radius) {
+  const n = new THREE.Vector3(axis.x, axis.y, axis.z).normalize();
+  const u = new THREE.Vector3().crossVectors(n, Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize();
+  const w = new THREE.Vector3().crossVectors(n, u); // u × … so +t is a right-handed turn about n
+  return (t) => ({
+    x: at.x + (u.x * Math.cos(t) + w.x * Math.sin(t)) * radius,
+    y: at.y + (u.y * Math.cos(t) + w.y * Math.sin(t)) * radius,
+    z: at.z + (u.z * Math.cos(t) + w.z * Math.sin(t)) * radius,
+  });
+}
+
+function ringRadius(fr, at) {
+  const k = (Object.values(AXES).reduce((s, a) => { const v = fr.vec(at, a.v); return s + Math.hypot(v.x, v.y); }, 0) / 3) || 1;
+  return RING_PX / k;
+}
+
+function RotateGizmo({ fr, at, pose }) {
+  const axes = ringAxes(pose);
+  const radius = ringRadius(fr, at);
+  return (
+    <g className="ve-cam-map-gizmo">
+      {RINGS.map((r) => {
+        const pt = ringPoint(at, axes[r.key], radius);
+        const pts = Array.from({ length: RING_STEPS + 1 }, (_, i) => pt((i / RING_STEPS) * Math.PI * 2));
+        const d = poly(pts, fr.f);
+        return (
+          <g key={r.key} data-ring={r.key} className="ve-cam-map-ring">
+            <title>{`Rotate ${r.label}`}</title>
+            <path d={d} fill="none" stroke="transparent" strokeWidth="7" />
+            <path d={d} fill="none" stroke={r.color} strokeWidth="0.9" />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** The press on a ring: the screen direction of a +1 rad turn where it was grabbed, and the gain that makes it degrees. */
+function ringGrab(fr, at, pose, key, press) {
+  const pt = ringPoint(at, ringAxes(pose)[key], ringRadius(fr, at));
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < RING_STEPS; i += 1) {
+    const s = fr.f(pt((i / RING_STEPS) * Math.PI * 2));
+    const dd = Math.hypot(s.x - press.x, s.y - press.y);
+    if (dd < bestD) { bestD = dd; best = (i / RING_STEPS) * Math.PI * 2; }
+  }
+  const e = 0.02;
+  const a = fr.f(pt(best - e));
+  const b = fr.f(pt(best + e));
+  const t = { x: (b.x - a.x) / (2 * e), y: (b.y - a.y) / (2 * e) }; // map px per radian
+  const len = Math.hypot(t.x, t.y) || 1e-6;
+  // Along the ring, a drag turns it as fast as a ring facing you would: where a ring is seen edge-on its ends barely
+  // move on screen, and following them literally would spin the camera round in a few pixels.
+  const k = 180 / Math.PI / (len * Math.max(len, RING_PX));
+  return { t, k };
+}
+
+const MoveGlyph = () => (
+  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M8 1.5v13M1.5 8h13M8 1.5 6.2 3.3M8 1.5l1.8 1.8M8 14.5l-1.8-1.8M8 14.5l1.8-1.8M1.5 8l1.8-1.8M1.5 8l1.8 1.8M14.5 8l-1.8-1.8M14.5 8l-1.8 1.8" />
+  </svg>
+);
+const RotateGlyph = () => (
+  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M13.2 8.6A5.3 5.3 0 1 1 11.6 4" />
+    <path d="M12.4 1.6v2.9H9.5" />
+  </svg>
+);
+
 // Kept between mounts: the panel mounts this per tab, and the map shouldn't swing back each time.
 let rememberedOrbit = { yaw: -0.62, pitch: 0.36 };
+let rememberedTool = 'move';
 
 export default function CameraMoveMap({
   item,
@@ -214,6 +305,11 @@ export default function CameraMoveMap({
   const size = useMemo(() => ({ width, height }), [width, height]);
   const [orbit, setOrbit] = useState(rememberedOrbit);
   const [frozen, setFrozen] = useState(null);
+  const [toolPick, setToolPick] = useState(rememberedTool);
+  // Rotate is the Free camera's: a look-at turns the camera itself, and a path's keys carry no rotation of their own.
+  const canRotate = mode === 'free' && !item?.cameraLookAt;
+  const tool = canRotate ? toolPick : 'move';
+  const pickTool = (next) => { rememberedTool = next; setToolPick(next); };
   // Null during playback: the map holds the last paused position rather than jumping to the clip's start.
   const [pct, setPct] = useState(Number.isFinite(playheadPct) ? playheadPct : 0);
   if (Number.isFinite(playheadPct) && playheadPct !== pct) setPct(playheadPct);
@@ -273,6 +369,20 @@ export default function CameraMoveMap({
     } else if (m.kind === 'rig') {
       // Against the live rig: the endpoint solver unwraps the sweep from it.
       l.onRigPatch?.(cameraRigFromEndpoint(normalizeCameraRig(l.item?.cameraRig), m.which, worldToRig(add(m.at, d))), coalesce);
+    } else if (m.kind === 'rotate') {
+      const deg = (d.x * m.grab.t.x + d.y * m.grab.t.y) * m.grab.k;
+      if (m.keys) {
+        const out = rotateFreeKeys({ item: m.item, keys: m.keys, keyTimes: m.keyTimes, prop: m.prop, deg, frame: l.size, keyTolerancePct: l.keyTolerancePct });
+        l.onWrite?.({ propertyKeyframes: out.propertyKeyframes }, coalesce);
+      } else {
+        const updates = cameraMoveUpdates(
+          { item: l.item, pct: l.pct, keyTolerancePct: l.keyTolerancePct },
+          m.gesture,
+          { capture: l.capture, frame: l.size },
+          rotateInPlace(m.gesture.base, m.at, m.prop, deg, l.size),
+        );
+        if (updates) l.onWrite?.(updates, coalesce);
+      }
     } else if (m.kind === 'camera') {
       const updates = cameraMoveUpdates(
         { item: l.item, pct: l.pct, keyTolerancePct: l.keyTolerancePct },
@@ -295,7 +405,7 @@ export default function CameraMoveMap({
       const at = mapPoint(ev);
       const d = { x: at.x - start.x, y: at.y - start.y };
       if (!moved && Math.hypot(d.x, d.y) < 1.5) return;
-      applyDrag(m, held.delta(d, m.axis, m.at), ev, moved);
+      applyDrag(m, m.kind === 'rotate' ? d : held.delta(d, m.axis, m.at), ev, moved);
       moved = true;
     };
     const up = () => {
@@ -330,9 +440,26 @@ export default function CameraMoveMap({
     return { kind: 'camera', axis, at: l.cam, gesture: { base: l.pose, item: l.item } };
   };
 
+  // The rings turn about the pose the gizmo stands for: the camera now, or the first picked key.
+  const rotateDrag = (key, press) => {
+    const l = live.current;
+    const prop = RINGS.find((r) => r.key === key).prop;
+    if (selection.length) {
+      const sel = selectionDrag(selection, null);
+      const pose0 = sel.keys[0].pose;
+      return { ...sel, kind: 'rotate', prop, grab: ringGrab(l.fr, sel.at, pose0, key, press) };
+    }
+    return { kind: 'rotate', prop, at: l.cam, gesture: { base: l.pose, item: l.item }, grab: ringGrab(l.fr, l.cam, l.pose, key, press) };
+  };
+
   const onPointerDown = (e) => {
     if (e.button !== 0) return;
     const hit = (s) => e.target.closest?.(s);
+    const ring = hit('[data-ring]');
+    if (ring) {
+      beginDrag(e, rotateDrag(ring.dataset.ring, mapPoint(e)));
+      return;
+    }
     const axis = hit('[data-axis]');
     if (axis) {
       beginDrag(e, selection.length ? selectionDrag(selection, axis.dataset.axis) : cameraDrag(axis.dataset.axis));
@@ -473,8 +600,12 @@ export default function CameraMoveMap({
           </g>
         ) : <circle cx={camAt.x} cy={camAt.y} r="4" fill="#eef2f0" stroke="#151718" pointerEvents="none" />}
 
-        {picked.length > 0 && <Gizmo fr={fr} at={centroid(picked)} />}
-        {!picked.length && cameraMovable && <Gizmo fr={fr} at={cam} />}
+        {picked.length > 0 && (tool === 'rotate'
+          ? <RotateGizmo fr={fr} at={centroid(picked)} pose={getCameraPose(item, (keys[selection.find((i) => keys[i])]?.pct ?? 0) / 100, size) || CAMERA_NEUTRAL} />
+          : <Gizmo fr={fr} at={centroid(picked)} />)}
+        {!picked.length && cameraMovable && (tool === 'rotate'
+          ? <RotateGizmo fr={fr} at={cam} pose={now} />
+          : <Gizmo fr={fr} at={cam} />)}
 
         {/* Tangents last, or the gizmo over them could never be grabbed. A lone point only, as in the 3D view. */}
         {lonePoint && ['hIn', 'hOut'].map((key) => {
@@ -493,6 +624,12 @@ export default function CameraMoveMap({
           );
         })}
       </svg>
+      {canRotate && (picked.length > 0 || cameraMovable) && (
+        <div className="ve-cam-map-tools" role="group" aria-label="Gizmo">
+          <button type="button" data-cam-tool="move" aria-pressed={tool === 'move'} title="Move" aria-label="Move" onClick={() => pickTool('move')}><MoveGlyph /></button>
+          <button type="button" data-cam-tool="rotate" aria-pressed={tool === 'rotate'} title="Rotate" aria-label="Rotate" onClick={() => pickTool('rotate')}><RotateGlyph /></button>
+        </div>
+      )}
       <div className="ve-scene-map-hud">{hud}</div>
       {children}
     </div>

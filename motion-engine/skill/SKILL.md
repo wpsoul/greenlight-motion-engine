@@ -1,6 +1,6 @@
 ---
 name: greenlight-motion
-description: "Make motion-design videos for a user with the GreenLight Motion Engine — the GreenLight Dash Video Editor's own engine, running in the user's browser with nothing to install for them. Use when the user asks for an animated video, a promo, a product teaser, a title sequence, an explainer, kinetic typography, a 3D product shot, or a video template they can tweak themselves. You write a project (JSON) and its files; the engine gives the user a page with a preview, options to change, and a Render button that saves an MP4. A video asked for in the user's own words runs as the free Motion Design ▸ Custom workflow (motion-film / custom) on the greenlight MCP server when it is connected."
+description: "Make and edit videos with the GreenLight Motion Engine — the GreenLight Dash Video Editor's own engine, running in the user's browser with nothing to install for them. Use when the user asks for an animated video, a cut or edit, a promo, a product teaser, a title sequence, an explainer, kinetic typography, a 3D product shot, or a video template they can tweak themselves. You write a project (JSON) and its files; the engine gives the user a page with a preview, options to change, and a Render button that saves an MP4. Always read skill/references/video-design.md before building or adding visible text, effects, or motion so every video follows GreenLight's defaults (what to avoid and prefer) and motion grammar."
 ---
 
 # GreenLight Motion Engine
@@ -15,48 +15,20 @@ in `assets/`. The engine — the same one the GreenLight Dash Video Editor rende
 
 You never write UI or animation code. If something is not in the format, it is not in the engine — say so.
 
-## A video from the user's words: the free Motion Design ▸ Custom workflow
+## Design rules (read first)
 
-When the user asks for a video in their own words, make it through GreenLight's free workflow **Motion Design ▸ Custom**
-(Build New Video by Prompt): workflow `motion-film`, variant `custom`, on the `greenlight` MCP server
-(`https://mcp.greenlightdash.pro/mcp`; this plugin connects it). It needs no account and no sign-in. Its steps come from
-the server and drive this CLI, with the user's approvals on the way. Not when they hand you a project or a scene script
-to change, ask to change the video you are making, or say to build it directly: then go on with this guide. In a
-GreenLight Dash terminal (`$GL_MCP_CALL` is set) the board's own skill runs workflows instead, with `env: "app"`.
+Before building a video or adding/styling anything the viewer sees (text, effects, transitions, camera motion, shapes, 3D), **always read `skill/references/video-design.md`** (the defaults — what to avoid and what to prefer — plus the motion grammar) and **`skill/references/video-motion-notes.md`** (plus `skill/references/video-world3d-notes.md` for a 3D Scene).
 
-1. **Is it connected?** Its tools are there: `list_workflows`, `get_workflow`, `validate_brief`, `start_workflow`,
-   `get_step`, `get_reference`, `get_files`, `report_step` (in Claude Code `mcp__plugin_greenlight-motion_greenlight__…`
-   from this plugin, `mcp__greenlight__…` when added by hand; deferred tools: load them first).
-2. **Write the brief from their words.** `product.about` is what they asked for, in their words; add `product.name`,
-   `product.url`, `film.format` (`16:9`, `9:16`, `1:1`) and `film.language` when they say them, and their pictures and
-   clips as `product.assets` (`{ url, name, type }` each). Leave out `output` (here: a GreenLight Motion project made
-   with this CLI) and `variants` (several built ideas: PRO). `validate_brief { "id": "motion-film", "variant":
-   "custom", "brief": … }`: fix its errors, decide an `open` field yourself when the request implies it or its default
-   fits, and ask the user the rest in one message.
-3. **Run it.** `start_workflow { "id": "motion-film", "variant": "custom", "env": "standalone", "capabilities":
-   ["fs","shell"], "brief": … }`, then each step in order: `get_step`, what it names (`get_reference`, `get_files`),
-   the work, `report_step`. The first step checks this computer, and the run waits until it passes. Stop at every
-   approval step until the user answers. The steps say which commands to run (keep to the engine version they name for
-   the whole run); this guide is how to do each one well.
-4. **A result with `ok: false`** (a limit, a choice that needs PRO, the server down) is for the user: tell them its
-   message and offer to go on with this guide.
-5. **Not connected** (no such tools): say once how to connect it, and offer to make the video without it.
-   - Claude Code: this plugin brings it. By hand:
-     `claude mcp add --transport http greenlight https://mcp.greenlightdash.pro/mcp`, then a new session.
-   - Codex: `codex mcp add greenlight --url https://mcp.greenlightdash.pro/mcp`.
+Key defaults to keep in mind from `video-design.md`:
+- **Never:** text shadows unless asked; dark/dense shadows or neon on light grounds; camera micro-motion/wobble or overshoot/elastic on camera paths; fast-rushing transitions; whole-line text animation (animate words/letters) or text flashing under 0.8–1 s; static plates behind animated text (use a Highlight box that grows with the words); stock `shockwave` unless asked; one transition everywhere or a new one at every cut.
+- **Prefer:** direct edits/cuts when the user asks to edit or trim clips; one idea and one headline per scene when designing new scenes; eased 2–4 key moves (never a key per frame); look at real frames (`stills`) before delivery.
 
-   Without it, make the video with this guide alone, as below, and don't ask again.
-
-**A ready template** (Feature Overview, Logo animation, Screen tutorial, Rebuild video by style …) is a GreenLight Dash
-PRO workflow on the same server: `list_workflows` shows each one's tier, where it runs and a preview. Say so in one line
-and offer Custom. Only these ask the user to sign in, with their PRO account: in Claude Code `/mcp` → greenlight →
-Authenticate (from a shell `claude mcp login plugin:greenlight-motion:greenlight`, or `claude mcp login greenlight` when
-added by hand); in Codex `codex mcp login greenlight`. Their browser opens greenlightdash.pro: log in, press Allow.
+Build and edit directly with the CLI below (`script`, `apply`, `project.json`). Do **not** force a multi-step motion-film workflow by default for general video tasks, simple cuts, or edits.
 
 ## Setup (once per machine)
 
 ```
-npx greenlight-motion@0.5.9 doctor
+npx greenlight-motion@0.6.0 doctor
 ```
 
 It checks Node 18+, Chrome or Edge, WebGPU and H.264 encoding, and prints a fix for anything missing. Do not install
@@ -77,7 +49,7 @@ animation presets (the same converter the GreenLight Motion connector uses in Cl
 keyframes rarely look as good. The format, the design rules and the catalogues: `skill/references/scene-script.md`.
 
 ```
-npx greenlight-motion@0.5.9 script <folder> --from scenes.json   # or write <folder>/script.json, then: script <folder>
+npx greenlight-motion@0.6.0 script <folder> --from scenes.json   # or write <folder>/script.json, then: script <folder>
 ```
 
 Then `check` and `stills` (below), fix the SCRIPT and run `script` again — it rewrites `project.json`. A scene's
@@ -101,7 +73,7 @@ would ignore fails with its path and the right name. Format and example: `skill/
 (`review`), not by double-click; `check`, `stills` and `render` open it that way themselves. Keep Final short (seconds per
 frame) and judge glass and liquids in a Final still: Draft shows no liquid inside glass. The 3D engine is a plugin,
 `greenlight-motion-3d`: the CLI downloads it by itself the first time a folder has a `world` (once, into the user's cache);
-`npx greenlight-motion@0.5.9 add-3d` gets it ahead, `doctor` shows it. Never tell the user to install it.
+`npx greenlight-motion@0.6.0 add-3d` gets it ahead, `doctor` shows it. Never tell the user to install it.
 
 ## Beyond the script: the signature visual
 
@@ -141,14 +113,14 @@ What the engine does there, so you don't learn it from a broken frame:
 
 ## Workflow
 
-1. `npx greenlight-motion@0.5.9 init <folder>` — starts from a working example (title, subtitle, accent line, four
+1. `npx greenlight-motion@0.6.0 init <folder>` — starts from a working example (title, subtitle, accent line, four
    options). `--from file.json` starts from a project you have (for example one exported from GreenLight Dash).
 2. Edit `<folder>/project.json` — for changes to an EXISTING project prefer `apply` (below): it checks every edit and
    applies all or nothing. Put pictures, video, sound and fonts in `<folder>/assets/` and refer to them as
    `"asset:<file>"` (e.g. `"url": "asset:product.png"`).
-3. `npx greenlight-motion@0.5.9 check <folder>` — fix everything it lists (missing files, template mistakes, blank
+3. `npx greenlight-motion@0.6.0 check <folder>` — fix everything it lists (missing files, template mistakes, blank
    frames, page errors), and read its notes: text the engine wraps where you did not break it. `--json` for machine output.
-4. `npx greenlight-motion@0.5.9 stills <folder>` — renders frames and **a labelled contact sheet**. Open and look at
+4. `npx greenlight-motion@0.6.0 stills <folder>` — renders frames and **a labelled contact sheet**. Open and look at
    it before you go on: layout, readability, timing. Fix and repeat. `--at 0.5,1.2,3` for exact times.
 5. Hand it over: tell the user to open `<folder>/index.html` (Chrome or Edge), or `pack` it into one file, or
    `render` the MP4 yourself (`--fps 60`; `--motion-blur` only when the user asks for it: one fast element gets the
@@ -234,7 +206,7 @@ video-world3d (the 3D Scene, with world3d-schema.json); video-world3d-notes and 
 wrong ways and the right one, with values; read them before you build); video-motion-in-code (the motion grammar in a film made
 in code); `seam-craft/` (Seam Craft: the joins by
 recipe and by numbers, with Python tools).
-Machine-readable lists: `npx greenlight-motion@0.5.9 schema effects | transitions | easings | paths | expressions`.
+Machine-readable lists: `npx greenlight-motion@0.6.0 schema effects | transitions | easings | paths | expressions`.
 
 ## Template
 
@@ -292,7 +264,7 @@ The page has **Notes**: the user marks what should change right on the frame (a 
 and writes a note for each mark. Every note carries the moment (seconds and frame), the mark in composition pixels
 and the layers under it (item ids in project.json), so you change exactly that and nothing else.
 
-- **They review on this computer:** run `npx greenlight-motion@0.5.9 review <folder>` and give them the URL it prints
+- **They review on this computer:** run `npx greenlight-motion@0.6.0 review <folder>` and give them the URL it prints
   (it keeps running; `--open` opens their browser, only when they ask). They mark notes and highlights and press
   **Save for agent**: their notes land in `<folder>/review/` (the server prints a `saved:` line). Read `review/NOTES.md`,
   open each note's picture beside it (`A-at-<t>s-n<note>.png`: the frame with their drawing), make the changes (`apply`),
@@ -312,7 +284,7 @@ When you made several versions or variants (other looks, pacing, endings), never
 ONE review page, the same review card GreenLight Dash shows on a board, and ask the user to highlight, note and pick there.
 
 ```
-npx greenlight-motion@0.5.9 review <a> <b> <c> --titles "Bold,Calm,Neon" [--subs "bigger type,slower,glow"]
+npx greenlight-motion@0.6.0 review <a> <b> <c> --titles "Bold,Calm,Neon" [--subs "bigger type,slower,glow"]
 ```
 
 Every folder is a source (A, B, C …, keys 1–9) on one shared timeline (frame n is the same moment in each):
@@ -338,7 +310,7 @@ choose before you build on them, don't choose yourself: put each frame's picture
 open", "files": ["S01/a.png", "S01/b.png"] }] }`), then:
 
 ```
-npx greenlight-motion@0.5.9 pick <dir> [--title "Teaser stills"]
+npx greenlight-motion@0.6.0 pick <dir> [--title "Teaser stills"]
 ```
 
 It is GreenLight Dash's pick card: a click picks a frame's **take** (the picture to use), more clicks add **extras**,
@@ -360,15 +332,25 @@ that fails (`plugin`); look at `stills` for the look. A package that carries its
 `assets/plugins/effects/<id>/assets/` — an effect's `textures` (`file: 'assets/grain.png'`) and a transition's
 `TRANSITION_ASSETS['glass.webm']` then load from the page, exactly as in GreenLight Dash.
 
+## Optional: guided AI film workflows (on request only)
+
+Only when the user **explicitly asks** for a guided multi-step motion-design film workflow (brief, story, storyboard and approval gates) or asks for a ready template (`Feature Overview`, `Logo animation`, `Screen tutorial`, `Rebuild video by style`), use the `greenlight` MCP server (`https://mcp.greenlightdash.pro/mcp`; this plugin connects it). Do **not** start this workflow by default for direct video requests, simple cuts, or edits. In a GreenLight Dash terminal (`$GL_MCP_CALL` is set), the board's own skill runs workflows with `env: "app"`.
+
+- **Free guided workflow (`motion-film` / `custom`, no account or sign-in):** if the `greenlight` tools are connected (`list_workflows`, `get_workflow`, `validate_brief`, `start_workflow`, `get_step`, `get_reference`, `get_files`, `report_step`; in Claude Code `mcp__plugin_greenlight-motion_greenlight__…` or `mcp__greenlight__…`), write `brief` (`product.about`, optional `product.name`, `product.url`, `film.format`, `film.language`, `product.assets`; omit `output` and `variants`), check with `validate_brief`, then run `start_workflow { "id": "motion-film", "variant": "custom", "env": "standalone", "capabilities": ["fs","shell"], "brief": … }` and follow each `get_step` / `report_step`. On `ok: false`, tell the user the message and offer to build directly with this guide. If not connected:
+  - Claude Code: `claude mcp add --transport http greenlight https://mcp.greenlightdash.pro/mcp`
+  - Codex: `codex mcp add greenlight --url https://mcp.greenlightdash.pro/mcp`
+  Without it, make the video with this guide alone.
+- **Ready templates (PRO):** `Feature Overview`, `Logo animation`, `Screen tutorial`, `Rebuild video by style` are GreenLight Dash PRO workflows on the same server (`list_workflows` shows each tier). Only these require signing in with a PRO account: in Claude Code `/mcp` → greenlight → Authenticate (`claude mcp login plugin:greenlight-motion:greenlight` or `claude mcp login greenlight`); in Codex `codex mcp login greenlight`.
+
 ## GreenLight Dash
 
 The same project opens in GreenLight Dash (the desktop editor this engine comes from) for full editing: the page's
 edit note offers **Open in GreenLight Dash** (it imports the folder as a new project on the open board; a page with
-changes saves a `.glvideo`). `npx greenlight-motion@0.5.9 pack <folder> --glvideo` writes that file yourself: ONE
+changes saves a `.glvideo`). `npx greenlight-motion@0.6.0 pack <folder> --glvideo` writes that file yourself: ONE
 `.glvideo` (the project + its files) that opens in GreenLight Dash on a double-click, or dropped on its board. Hand it
 over when the user wants to keep editing in the app. A
 GreenLight Dash project comes the other way through the app's **Export for agents** — a ready folder like the one
-`init` makes, with the options the author ticked. `npx greenlight-motion@0.5.9 init <folder> --from <its project.json>`
+`init` makes, with the options the author ticked. `npx greenlight-motion@0.6.0 init <folder> --from <its project.json>`
 starts from one too. Never tell the user they must install it: the page plays, changes options and renders on its own.
 
 ## Files

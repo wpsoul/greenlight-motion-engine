@@ -17,7 +17,7 @@
 // dependent frame, which is exactly the class of bug the bake exists to prevent.
 
 import * as THREE from 'three';
-import { cameraProxyFromPose } from './projectCamera';
+import { applyLensShift, cameraProxyFromPose } from './projectCamera';
 import { sampleParticles, SAMPLE_STRIDE, TTL_ALIVE } from '../../sim/particles/solver.js';
 import { rnd, srnd } from '../../sim/particles/rng.js';
 import {
@@ -1609,6 +1609,8 @@ export function renderParticleLayer(renderer, opts) {
   cam.aspect = W / H;
   cam.near = Number.isFinite(opts.near) && opts.near > 0 ? opts.near : Math.max(1, D * 0.001);
   cam.far = Number.isFinite(opts.far) && opts.far > cam.near ? opts.far : D * 20;
+  // (lensshift) the Camera layer's lens shift slides this pass's frame as it slides the layers'
+  applyLensShift(cam, proxy?.shift, W, H);
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld(true);
 

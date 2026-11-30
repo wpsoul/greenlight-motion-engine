@@ -17,12 +17,19 @@
 // density measurement and the raster; PreviewTransformOverlay.jsx reads the size so
 // selection geometry matches what was drawn.
 
+import { createFrameCache } from './frameCache.js';
+
 const DEFAULT_WIDTH = 300; // CSS default sizing for an SVG with neither size nor viewBox
 const DEFAULT_HEIGHT = 150;
 const MAX_CACHE = 48;
 
-// url -> { status, img, width, height, key }
-const assetCache = new Map();
+// url -> { status, img, width, height, key }. Never evicts a picture the frame being drawn (or the last one) used
+// (frameCache.js): past 48 distinct pictures in one frame the old first-in-first-out cap evicted, on every draw, a
+// picture the same frame needed next, and loading never settled.
+const assetCache = createFrameCache(MAX_CACHE);
+// Decodes still in flight — a still or an export frame waits for them like for raster textures
+// (engine/mediaTextures.js awaitImageTextures): a picture its own render asked for must land before the readback.
+const inFlight = new Set();
 const listeners = new Set();
 
 /** CSS absolute units, in px. Percentages and font-relative units are unresolvable
@@ -122,13 +129,6 @@ export function subscribeVectorMedia(listener) {
   return () => listeners.delete(listener);
 }
 
-function evict() {
-  while (assetCache.size > MAX_CACHE) {
-    const oldest = assetCache.keys().next().value;
-    assetCache.delete(oldest);
-  }
-}
-
 /**
  * Decoded vector asset for `url`, or an entry still loading/failed.
  *
@@ -147,7 +147,14 @@ export function getVectorAsset(url) {
   if (entry) return entry;
   entry = { status: 'loading', img: null, width: 0, height: 0, key: null };
   assetCache.set(url, entry);
-  evict();
+  let settle = null;
+  const loaded = new Promise((resolve) => { settle = resolve; });
+  inFlight.add(loaded);
+  const done = () => {
+    inFlight.delete(loaded);
+    settle();
+    notifyReady();
+  };
 
   const decode = (src, width, height) => {
     const img = new Image();
@@ -157,11 +164,11 @@ export function getVectorAsset(url) {
       entry.height = height || img.naturalHeight || DEFAULT_HEIGHT;
       entry.key = `${entry.width}x${entry.height}:${src.length}`;
       entry.status = 'ready';
-      notifyReady();
+      done();
     };
     img.onerror = () => {
       entry.status = 'failed';
-      notifyReady();
+      done();
     };
     if (!src.startsWith('data:')) img.crossOrigin = 'anonymous';
     img.src = src;
@@ -171,7 +178,7 @@ export function getVectorAsset(url) {
     try {
       const text = await (await fetch(url)).text();
       const normalized = normalizeSvgText(text);
-      if (!normalized) { entry.status = 'failed'; notifyReady(); return; }
+      if (!normalized) { entry.status = 'failed'; done(); return; }
       decode(
         `data:image/svg+xml;charset=utf-8,${encodeURIComponent(normalized.text)}`,
         normalized.width,
@@ -183,6 +190,16 @@ export function getVectorAsset(url) {
   })();
 
   return entry;
+}
+
+/** The vector decodes still in flight (promises that settle with them), for a capture's readiness wait. */
+export function vectorMediaLoads() {
+  return [...inFlight];
+}
+
+/** Cache counts, for measurements: entries kept, how many the last two frames used, decodes in flight. */
+export function vectorMediaStats() {
+  return { entries: assetCache.size, inUse: assetCache.inUse(), loading: inFlight.size };
 }
 
 /**

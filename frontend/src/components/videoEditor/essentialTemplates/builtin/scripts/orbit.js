@@ -341,7 +341,6 @@ export default {
         layers.push(spreadLayer(`card[${i}].${he > 0 ? 'gather' : 'rest'}`, restFrom, D, kEnd, sps));
       }
     }
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a card plays once (no loop yet).');
     return { duration: D, layers, warnings };
   },
 };

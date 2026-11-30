@@ -626,7 +626,6 @@ export default {
         });
       }
     }
-    if (M && media.some((x) => x.type === 'video')) warnings.push('A video on a card plays once (no loop yet).');
     return { duration: D, layers, warnings: warnings.filter(Boolean) };
   },
 };

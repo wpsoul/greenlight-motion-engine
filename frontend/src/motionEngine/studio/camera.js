@@ -37,7 +37,7 @@ import {
   CAMERA_RIG_DEFAULTS, CAMERA_RIG_PRESETS, CAMERA_RIG_AIMS, CAMERA_RIG_AIM_LABELS, normalizeCameraRig, seedCameraRigProgress, cameraRigPreset,
 } from '../../components/videoEditor/cameraRig';
 import {
-  cameraMoveUpdates, moveWithoutKeys, freeKeyTimes, deleteFreeKey, pathAnchorTimes, deletePathKey, retimeCapturedTrack,
+  cameraMoveUpdates, canMoveCameraWhilePlaying, moveWithoutKeys, freeKeyTimes, deleteFreeKey, pathAnchorTimes, deletePathKey, retimeCapturedTrack,
   carryPathRotation,
 } from '../../components/videoEditor/cameraPathCapture';
 import {
@@ -52,7 +52,7 @@ import { toEngineProject } from '../normalize';
 import editorCameraCss from 'virtual:editor-modal-css-camera';
 
 // The app's capture grammar (CameraCaptureOverlay.jsx): degrees of tilt for a drag across the frame, the limits, a wheel burst
-const ORBIT_DEG = 90, PAN_LIMIT = 200, DOLLY_LIMIT = 3000, WHEEL_BURST_MS = 400, CLICK_SLOP_PX = 3;
+const ORBIT_DEG = 90, PAN_LIMIT = 200, WHEEL_BURST_MS = 400, CLICK_SLOP_PX = 3;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const round = (v, k = 100) => Math.round(v * k) / k;
@@ -548,7 +548,7 @@ export function install(STUDIO) {
         cellRow(body, 'Pan · Dolly', [
           { chip: 'X', title: 'Pan X', get: () => valueAt(l(), 'camX'), set: (v) => setField(l(), 'camX', v), opts: { suffix: '%', min: -PAN_LIMIT, max: PAN_LIMIT }, keyed: keyedProp('camX') },
           { chip: 'Y', title: 'Pan Y', get: () => valueAt(l(), 'camY'), set: (v) => setField(l(), 'camY', v), opts: { suffix: '%', min: -PAN_LIMIT, max: PAN_LIMIT }, keyed: keyedProp('camY') },
-          { chip: 'Z', title: 'Dolly: the viewpoint in and out', get: () => valueAt(l(), 'camDolly'), set: (v) => setField(l(), 'camDolly', v), opts: { suffix: 'px', min: -DOLLY_LIMIT, max: DOLLY_LIMIT }, keyed: keyedProp('camDolly') },
+          { chip: 'Z', title: 'Dolly: the viewpoint in and out', get: () => valueAt(l(), 'camDolly'), set: (v) => setField(l(), 'camDolly', v), opts: { suffix: 'px' }, keyed: keyedProp('camDolly') },
         ], poseChanged(['camX', 'camY', 'camDolly']), poseReset(['camX', 'camY', 'camDolly']));
         cellRow(body, 'Tilt · Roll', [
           { chip: 'X', title: 'Tilt X', get: () => valueAt(l(), 'camTiltX'), set: (v) => setField(l(), 'camTiltX', v), opts: { suffix: '°' }, keyed: keyedProp('camTiltX'), disabled: aims },
@@ -792,7 +792,9 @@ export function install(STUDIO) {
       if (sig === last) return; last = sig;
       root.render(createElement(CameraMoveMap, {
         item, frame: frame(), playheadPct: pct, pose: zoomPose, keyTimes, keyTolerancePct: tolerance(l), capture: capturing,
-        cameraMovable: pct != null && (mode === 'free' || (mode === 'path' && capturing)), selection: mapSel, onSelection: (s) => { mapSel = s; last = ''; },
+        cameraMovable: (pct != null && (mode === 'free' || (mode === 'path' && capturing)))
+          || (st.playing && inside(l) && !capturing && canMoveCameraWhilePlaying(item)),
+        selection: mapSel, onSelection: (s) => { mapSel = s; last = ''; },
         onWrite: (patch) => write(l.id, patch), onSeek: (p) => seekPct(l, p),
         onRigPatch: mode === 'rig' ? (patch) => writeRig(l, patch) : null, hud,
       }));
@@ -876,8 +878,9 @@ export function install(STUDIO) {
   const editMode = () => document.body.classList.contains('rv-mode-edit') && !document.body.classList.contains('original') && !window.LabEdit?.rebuilding();
   function armed() {
     const p = api(), l = selected();
-    if (!(l && p.ready && frameEl() && editMode() && !p.state().playing && inside(l))) return false;
-    const mode = modeOf(itemOf(l.id));
+    if (!(l && p.ready && frameEl() && editMode() && inside(l))) return false;
+    const item = itemOf(l.id), mode = modeOf(item);
+    if (p.state().playing) return !capturing && canMoveCameraWhilePlaying(item);
     return mode === 'free' || (mode === 'path' && capturing);
   }
   // the picked zoom, framed while the playhead is inside it and playback is paused (Player.jsx zoomArmed)
@@ -980,6 +983,7 @@ export function install(STUDIO) {
   }
   function moveDrag(e) {
     const d = drag; if (!d || d.id !== e.pointerId) return;
+    if (!armed() || selected()?.id !== d.l.id) return;
     const rect = surface.getBoundingClientRect(); if (rect.width <= 0) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < CLICK_SLOP_PX) return;
@@ -1011,7 +1015,7 @@ export function install(STUDIO) {
     // dolly in frame px, scaled to the project's height; a pinch arrives an order of magnitude smaller than a notch
     const pinch = e.ctrlKey || e.metaKey ? 5 : 1;
     wheel.delta += -e.deltaY * pinch * (frame().height / 1080);
-    moveCamera(l, { camDolly: round(clamp(wheel.gesture.base.camDolly + wheel.delta, -DOLLY_LIMIT, DOLLY_LIMIT), 100) }, wheel.gesture, capturing);
+    moveCamera(l, { camDolly: round(wheel.gesture.base.camDolly + wheel.delta, 100) }, wheel.gesture, capturing);
   }
   // C keys the current pose, D the camera at rest, at the playhead (Capture on), as in the app
   window.addEventListener('keydown', (e) => {

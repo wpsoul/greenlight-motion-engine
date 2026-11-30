@@ -53,8 +53,15 @@ export function useAppPref(key, defaultValue) {
   const [value, setValue] = useState(() => getAppPref(key, defaultValue));
   useEffect(() => {
     const sync = () => setValue(getAppPref(key, defaultValue));
+    const onStorage = (e) => {
+      if (e.key === PREFS_KEY || e.key === null) sync();
+    };
     window.addEventListener(PREFS_EVENT, sync);
-    return () => window.removeEventListener(PREFS_EVENT, sync);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(PREFS_EVENT, sync);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [key, defaultValue]);
   return value;
 }

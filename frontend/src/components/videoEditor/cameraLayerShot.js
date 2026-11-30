@@ -159,6 +159,8 @@ export function cameraLayerShot(data, times, { tl = cameraTimeline(data) } = {})
       dof: sceneLens || { on: !!dofSettings.enabled && lens.fStop > 0, focus: r4(dofSettings.focusDistance * WORLD_UNITS), fStop: r4(lens.fStop || 0),
         aperture: r4(dofSettings.aperture), blurLevel: r4(dofSettings.blurLevel) },
       pose: pose ? Object.fromEntries(['camX', 'camY', 'camDolly', 'camTiltX', 'camTiltY', 'camRoll', 'camZoom', 'camPathT']
+        // (lensshift) the lens shift, when the camera has one (the 3D Scene's world is not shifted by it)
+        .concat(['camShiftX', 'camShiftY'].filter((k) => Number(pose[k]) || 0))
         .map((k) => [k, r4(Number(pose[k]) || 0)])) : null,
     };
     return out;

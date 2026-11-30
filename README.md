@@ -13,7 +13,7 @@ exposed (headline, colours, product photo …) and **Render MP4**, or an MP4 the
 | You work in | Add | You get |
 |---|---|---|
 | **Claude** (web, desktop app) or **ChatGPT** | the connector `https://mcp.greenlightdash.pro/motion` | the video in the chat: preview, options, notes, Render MP4 |
-| **Claude Code** | the [plugin](#claude-code) (or only the skill) | a project folder the agent checks, looks at and renders to MP4; a video from your own words runs as the [free film workflow](#the-free-film-workflow) the plugin connects |
+| **Claude Code** | the [plugin](#claude-code) (or only the skill) | a project folder the agent checks, looks at and renders to MP4 (plus optional [guided film workflows](#optional-guided-film-workflows) on request) |
 | **Codex** (CLI, IDE, app) | the [plugin](#codex) (or only the skill) | the same |
 | **Any other agent** (Cursor, Gemini CLI …) | [`npx greenlight-motion`](#the-cli) + `SKILL.md` | the same |
 | **Your own web page** or a **Claude artifact** | [one `<script>`](#in-a-web-page-or-a-claude-artifact) | the player page, or the engine without UI |
@@ -86,7 +86,7 @@ Limits:
 
 ## Claude Code
 
-Install the plugin. It adds the `greenlight-motion` skill and connects the [free film workflow](#the-free-film-workflow).
+Install the plugin. It adds the `greenlight-motion` skill and connects optional [guided film workflows](#optional-guided-film-workflows).
 In Claude Code:
 
 ```text
@@ -103,10 +103,9 @@ claude plugin install greenlight-motion@greenlight-motion-engine
 
 Then ask, for example: *"Make a 15-second product teaser in ./teaser with GreenLight Motion."*
 
-1. **The agent's work.** It runs the request as the [free film workflow](#the-free-film-workflow), which drives the
-   CLI, or, without the workflows server, the CLI on its own: `init`, writes `project.json` (your pictures, video and
-   sound go in `teaser/assets/`), then `check`. It looks at the frames from `stills`, fixes what is weak, and runs
-   `render`.
+1. **The agent's work.** It reads `video-design.md`, runs `init` / `script`, writes `project.json` (your pictures, video
+   and sound go in `teaser/assets/`), then `check`. It looks at the frames from `stills`, fixes what is weak, and runs
+   `render`. (Ask explicitly if you want the multi-step [guided film workflow](#optional-guided-film-workflows).)
 2. **Preview.** Double-click `teaser/index.html` for the preview with its options and Render MP4.
 3. **Notes.** `npx greenlight-motion review teaser --open` opens the page with Notes. What you mark lands in
    `teaser/review/`; tell the agent you left notes.
@@ -142,13 +141,12 @@ cp -R greenlight-motion-engine/motion-engine/skill ~/.agents/skills/greenlight-m
 
 For one repository only, copy it to `.agents/skills/greenlight-motion` in that repository instead.
 
-## The free film workflow
+## Optional guided film workflows
 
-The plugin also connects GreenLight's workflows server, `greenlight` (`https://mcp.greenlightdash.pro/mcp`). When you
-ask for a video in your own words, the agent runs it as the free **Motion Design ▸ Custom** workflow (Build New Video
-by Prompt). The workflow's steps come from the server and drive the CLI, and the agent stops for your OK where the
-workflow asks for it. It needs no account and no sign-in. Without the server, the agent makes the video with the skill
-alone.
+The plugin also connects GreenLight's workflows server, `greenlight` (`https://mcp.greenlightdash.pro/mcp`). By default
+the agent builds and edits directly with the CLI. When you explicitly ask for a guided multi-step film workflow, the
+agent can run the free **Motion Design ▸ Custom** workflow (Build New Video by Prompt — no account and no sign-in),
+stopping for your OK at its approval steps. Without the server, the agent makes the video with the skill alone.
 
 With only the skill, or to add the server by hand:
 
@@ -201,15 +199,15 @@ Any other client takes the same Streamable HTTP URL, with no auth.
 ## The CLI
 
 ```sh
-npx greenlight-motion@0.5.9 doctor          # Node 18+, Chrome or Edge, WebGPU, H.264: what's missing and how to fix it
-npx greenlight-motion@0.5.9 init my-video   # a working starter: index.html, project.json, assets/
-npx greenlight-motion@0.5.9 script my-video # my-video/script.json (a scene script) → project.json, the Video Editor's presets
-npx greenlight-motion@0.5.9 check my-video  # missing files, template mistakes, blank frames, broken plugins
-npx greenlight-motion@0.5.9 stills my-video # frames and a labelled contact sheet, to look at
-npx greenlight-motion@0.5.9 render my-video --fps 60 --motion-blur
-npx greenlight-motion@0.5.9 review my-video --open   # the page with Notes; they land in my-video/review/
-npx greenlight-motion@0.5.9 pack my-video   # everything in ONE html file
-npx greenlight-motion@0.5.9 pack my-video --glvideo  # ONE .glvideo: double-clicked, it opens in GreenLight Dash
+npx greenlight-motion@0.6.0 doctor          # Node 18+, Chrome or Edge, WebGPU, H.264: what's missing and how to fix it
+npx greenlight-motion@0.6.0 init my-video   # a working starter: index.html, project.json, assets/
+npx greenlight-motion@0.6.0 script my-video # my-video/script.json (a scene script) → project.json, the Video Editor's presets
+npx greenlight-motion@0.6.0 check my-video  # missing files, template mistakes, blank frames, broken plugins
+npx greenlight-motion@0.6.0 stills my-video # frames and a labelled contact sheet, to look at
+npx greenlight-motion@0.6.0 render my-video --fps 60 --motion-blur
+npx greenlight-motion@0.6.0 review my-video --open   # the page with Notes; they land in my-video/review/
+npx greenlight-motion@0.6.0 pack my-video   # everything in ONE html file
+npx greenlight-motion@0.6.0 pack my-video --glvideo  # ONE .glvideo: double-clicked, it opens in GreenLight Dash
 ```
 
 Other commands:
@@ -229,7 +227,7 @@ The engine is one classic script, so it runs from a double-clicked file, a CDN o
 
 ```html
 <div id="app"></div>
-<script src="https://cdn.jsdelivr.net/npm/greenlight-motion@0.5.9/dist/greenlight-motion.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/greenlight-motion@0.6.0/dist/greenlight-motion.js"></script>
 <script>
   GreenLightMotion.mountPage(document.getElementById('app'), {
     project: { /* project.json */ },

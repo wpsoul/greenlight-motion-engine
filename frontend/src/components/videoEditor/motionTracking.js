@@ -28,6 +28,7 @@ import { localPrs, timelineSpansShareFrame } from './keyframeParenting';
 import { getTimelineDuration, mapTimelineToSource } from './speedUtils';
 import { containedSourceScale } from './mediaFit';
 import { videoPlateScale } from './videoPlate';
+import { wrapVideoSourceTime } from './videoLoop';
 
 const DEG2RAD = Math.PI / 180;
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -416,7 +417,8 @@ export function sampleMotionTrackSmoothed(track, tSource, smoothing, usedOnly = 
    Composition seconds → the tracked footage's source seconds, through THIS
    item's trim and speed ramp. Same arithmetic as Player's calculateVideoTime;
    duplicated here rather than imported so the pure module stays free of the
-   render layer (and testable on its own). */
+   render layer (and testable on its own). A looping video wraps like it does
+   (videoLoop.js) when the entry carries its clip (buildParentIndex's). */
 export function compTimeToSourceTime(item, entry, t) {
   const trimStart = num(item?.trimStart, 0);
   const trimEnd = num(item?.trimEnd, 0);
@@ -426,7 +428,7 @@ export function compTimeToSourceTime(item, entry, t) {
   const timelineDuration = getTimelineDuration(sourceDuration, item?.speedPoints);
   if (!(timelineDuration > 0)) return trimStart;
   const normalized = clamp01((t - start) / timelineDuration);
-  return trimStart + mapTimelineToSource(item?.speedPoints, normalized) * sourceDuration;
+  return wrapVideoSourceTime(item, entry?.clip, trimStart + mapTimelineToSource(item?.speedPoints, normalized) * sourceDuration);
 }
 
 /** The reverse — where a source second lands on the timeline. Used to park the

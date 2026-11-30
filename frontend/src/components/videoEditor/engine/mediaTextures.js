@@ -16,6 +16,7 @@ import { preparedVideoTexturePrimeState, shouldPrimePreparedVideoTexture } from 
 import { phoneMode } from './phoneMode';
 import { phonePictureTexture } from './phoneMedia';
 import { createVideoTexture } from './videoCanvasTexture';
+import { vectorMediaLoads } from '../vectorMedia.js';
 
 export function normalizeUrl(url) {
   try {
@@ -78,8 +79,10 @@ export function getImageTexture(engine, url, onLoad) {
 // Resolves once every in-flight image texture has landed (or failed), true if
 // anything was actually waited for. Bounded: a stalled load must not hang a
 // capture, it just captures without that layer.
+// SVG pictures (vectorMedia.js) count too: one the capture's own render asked for — first seen there, or evicted
+// since the warm-up — drew nothing in that render, and the readback must not happen before it lands.
 export async function awaitImageTextures(engine, timeoutMs = 15000) {
-  const pending = [...engine.imageTextureLoads.values()];
+  const pending = [...engine.imageTextureLoads.values(), ...vectorMediaLoads()];
   if (!pending.length) return false;
   await Promise.race([
     Promise.all(pending),

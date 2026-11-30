@@ -76,14 +76,22 @@ export function layerPlane(mesh) {
 }
 // entries in stacking order ({ d, plane, i }): coplanar ones take the first one's depth. Two layers share a plane
 // when their normals agree (either side) and their offsets differ by no more than the channel steps between them.
-export function tieCoplanar(entries) {
+// `stackEye` (enginefix): the eye the channel stacks are centred on when it is not the neutral one
+// (engine/channelStates.js aimChannelStack): a plane's copy one step up is then offset by 0.1 × |n·eye − off| / eye.z
+// (off: the plane on the bottom channel; read here off the group's first plane, which sits a few steps up the stack
+// itself, hence the 10 % margin), which a steep camera makes larger than 0.1 × |nz|.
+const stackStep = (q, eye) => (eye && Math.abs(eye.z) > 1e-9
+  ? Math.max(Math.abs(q.nz), (1.1 * Math.abs(q.nx * eye.x + q.ny * eye.y + q.nz * eye.z - q.off)) / Math.abs(eye.z))
+  : Math.abs(q.nz));
+export function tieCoplanar(entries, stackEye = null) {
   const planes = [];
   for (const e of entries) {
     const q = e.plane; if (!q) continue;
     const hit = planes.find((g) => {
       const dot = g.q.nx * q.nx + g.q.ny * q.ny + g.q.nz * q.nz;
       if (Math.abs(dot) < 1 - 1e-5) return false;
-      return Math.abs(q.off - Math.sign(dot) * g.q.off) <= 0.5 + 0.1 * Math.abs(e.i - g.i) * Math.abs(q.nz) + 1e-6;
+      const k = stackEye ? stackStep(g.q, stackEye) : Math.abs(q.nz);
+      return Math.abs(q.off - Math.sign(dot) * g.q.off) <= 0.5 + 0.1 * Math.abs(e.i - g.i) * k + 1e-6;
     });
     if (hit) e.d = hit.d; else planes.push({ q, d: e.d, i: e.i });
   }
@@ -287,13 +295,14 @@ export function orderByBoxes(entries) {
 // camera's side of another model's box draws after it (orderByBoxes).
 // isPlate (optional): a channel → true when it holds footage or a picture (isPlateChannel): in a stack with a Scene only those,
 // and what is stacked under them, are the frame's background plate (lockedLeadChannels).
-export function orderChannelsForComposite(channels, adjById, depthOf, planeOf, quadOf = null, eye = null, boxOf = null, isPlate = null) {
+// stackEye (optional): the eye the channel stacks are centred on when it is not the neutral one (tieCoplanar).
+export function orderChannelsForComposite(channels, adjById, depthOf, planeOf, quadOf = null, eye = null, boxOf = null, isPlate = null, stackEye = null) {
   const out = [];
   let run = [];
   const flush = () => {
     if (run.length > 1) {
       const entries = run.map((channel, i) => ({ channel, i, d: depthOf(channel), plane: planeOf ? planeOf(channel) : null }));
-      if (planeOf) tieCoplanar(entries);
+      if (planeOf) tieCoplanar(entries, stackEye);
       // Farthest first: later draws land on top.
       entries.sort((a, b) => (b.d - a.d) || (a.i - b.i));
       if (quadOf && eye && entries.some((e) => e.plane)) for (const e of entries) e.quad = quadOf(e.channel);

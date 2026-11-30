@@ -10,7 +10,9 @@
 
 import { DENOISE_LOOK_DEFAULT } from '../../world3d/render/denoiseLook.js';
 
-export const RENDER_PROFILE_FORMATS = Object.freeze(['mp4', 'webm', 'webm-alpha', 'mov-prores4444']);
+export const RENDER_PROFILE_FORMATS = Object.freeze(['mp4', 'webm', 'webm-alpha', 'mov-prores4444', 'png-sequence']);
+// A PNG sequence (render_pro.PNG_SEQUENCE): numbered RGBA PNG frames + the sound as a WAV, in one ZIP the desktop app unpacks into a folder.
+export const PNG_SEQUENCE = 'png-sequence';
 export const RENDER_PROFILE_HDR = Object.freeze(['pq', 'hlg']);
 // Formats an HDR encode exists for (render_pro.HDR_FORMATS).
 export const HDR_FORMATS = Object.freeze(['mp4', 'mov-prores4444']);

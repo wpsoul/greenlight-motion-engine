@@ -30,7 +30,7 @@
  * local files itself.
  */
 import { createRoot } from 'react-dom/client';
-import { EngineCanvas, engineSettle } from './EngineCanvas';
+import { EngineCanvas, assertRendererAlive, engineSettle, onLiveRenderer } from './EngineCanvas';
 import { activateVideoRenderer } from '../components/videoEditor/videoRenderer';
 import { activateMaterialBackendForRenderer } from '../components/videoEditor/materialFactory';
 import { installGpuResetWatch } from '../components/videoEditor/gpuReset';
@@ -151,17 +151,22 @@ async function create(container, { renderer = 'webgpu', assets = null, worldBase
     missingAssets,
     async renderFrame(t, opts = {}) {
       const time = Math.max(0, Number(t) || 0);
-      player();
+      const p = player();
       await warmUp({ start: time, end: time + 1e-3 });
-      return player().captureFrameAtTime(time, opts);
+      await assertRendererAlive(p, 'before the still');
+      return onLiveRenderer(p, 'while drawing the still', () => p.captureFrameAtTime(time, opts));
     },
     /** A 3D Scene's still with its critique: the frame at t, what the shot shows, the lights, the picture's numbers and hints.
      *  `png`: the frame at t just drawn by renderFrame(t) (the last call), so a Final frame is not traced twice. */
     async critique(t, { objects = null, png: drawn = null } = {}) {
       const time = Math.max(0, Number(t) || 0);
-      player();
+      const p = player();
       await warmUp({ start: time, end: time + 1e-3 });
-      const png = typeof drawn === 'string' && drawn.startsWith('data:image/') ? drawn : await player().captureFrameAtTime(time);
+      let png = drawn;
+      if (!(typeof png === 'string' && png.startsWith('data:image/'))) {
+        await assertRendererAlive(p, 'before the still');
+        png = await onLiveRenderer(p, 'while drawing the still', () => p.captureFrameAtTime(time));
+      }
       return { png, ...(await critiqueFrame(png, { project: current, objects, time })) };
     },
     isExportSupported() {
@@ -171,7 +176,8 @@ async function create(container, { renderer = 'webgpu', assets = null, worldBase
       const p = player();
       if (!p.isWebCodecsSupported?.()) throw new Error('This browser cannot encode video (WebCodecs)');
       await warmUp(null);
-      return p.exportVideo(format, onProgress, signal, fps);
+      await assertRendererAlive(p, 'before the render');
+      return onLiveRenderer(p, 'during the render', () => p.exportVideo(format, onProgress, signal, fps));
     },
     dispose() {
       disposed = true;
