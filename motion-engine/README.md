@@ -17,26 +17,26 @@ The agent writes the video as data: a `project.json` and its files. The engine t
 ## Quick start
 
 ```bash
-npx greenlight-motion@0.6.0 doctor          # Node 18+, Chrome or Edge, WebGPU, H.264: what's missing and how to fix it
-npx greenlight-motion@0.6.0 init my-video   # a working starter: index.html, project.json, assets/
+npx greenlight-motion@0.6.1 doctor          # Node 18+, Chrome or Edge, WebGPU, H.264: what's missing and how to fix it
+npx greenlight-motion@0.6.1 init my-video   # a working starter: index.html, project.json, assets/
 # edit my-video/project.json, put pictures / video / sound in my-video/assets/
 # or: write my-video/script.json (a scene script, skill/references/scene-script.md), then
-npx greenlight-motion@0.6.0 script my-video # script.json → project.json with the Video Editor's own presets
-npx greenlight-motion@0.6.0 check my-video  # what to fix: missing files, template mistakes, blank frames, broken plugins
-npx greenlight-motion@0.6.0 stills my-video # frames + a labelled contact sheet, to look at
-npx greenlight-motion@0.6.0 render my-video --fps 60 --motion-blur
-npx greenlight-motion@0.6.0 pack my-video   # everything in ONE html file
-npx greenlight-motion@0.6.0 pack my-video --glvideo   # ONE .glvideo: double-clicked, it opens in GreenLight Dash
+npx greenlight-motion@0.6.1 script my-video # script.json → project.json with the Video Editor's own presets
+npx greenlight-motion@0.6.1 check my-video  # what to fix: missing files, template mistakes, blank frames, broken plugins
+npx greenlight-motion@0.6.1 stills my-video # frames + a labelled contact sheet, to look at
+npx greenlight-motion@0.6.1 render my-video --fps 60 --motion-blur
+npx greenlight-motion@0.6.1 pack my-video   # everything in ONE html file
+npx greenlight-motion@0.6.1 pack my-video --glvideo   # ONE .glvideo: double-clicked, it opens in GreenLight Dash
 ```
 
 For the user's review, on this computer only (127.0.0.1):
 
 ```bash
-npx greenlight-motion@0.6.0 review my-video          # the page with Edit, Notes and Highlight for one film; Save for
+npx greenlight-motion@0.6.1 review my-video          # the page with Edit, Notes and Highlight for one film; Save for
                                                      # agent writes my-video/review/ (NOTES.md, notes.json, pictures)
-npx greenlight-motion@0.6.0 review v1 v2 v3 --titles "Bold,Calm,Neon"   # ONE page for several versions: Notes,
+npx greenlight-motion@0.6.1 review v1 v2 v3 --titles "Bold,Calm,Neon"   # ONE page for several versions: Notes,
                                                      # Highlight and a Pick across them; Save writes v1/review/ (NOTES.md)
-npx greenlight-motion@0.6.0 pick stills/             # choose among generated pictures (stills/<frame>/*.png):
+npx greenlight-motion@0.6.1 pick stills/             # choose among generated pictures (stills/<frame>/*.png):
                                                      # a take and extras per frame; Save writes stills/PICKS.md
 ```
 
@@ -94,7 +94,7 @@ The engine is one classic script, so it runs from a double-clicked file, a CDN o
 
 ```html
 <div id="app"></div>
-<script src="https://cdn.jsdelivr.net/npm/greenlight-motion@0.6.0/dist/greenlight-motion.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/greenlight-motion@0.6.1/dist/greenlight-motion.js"></script>
 <script>
   GreenLightMotion.mountStudio(document.getElementById('app'), {
     project: { /* project.json */ },

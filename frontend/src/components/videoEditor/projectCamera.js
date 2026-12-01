@@ -954,6 +954,11 @@ export function getCameraPose(item, progress, frame = null) {
   // (world3dLayer.js). A base value only; absent on every other camera.
   const k1 = Number(item?.camLensK1);
   if (Number.isFinite(k1) && k1 !== 0) { values.camLensK1 = k1; any = true; }
+  // (blur) An AR layer's Background blur caps the depth of field's circle (composition px) at the footage's own cap
+  // (captureBlurEdit.js tiedCamera), so a layer laid into the footage never blurs past what the footage at its distance does. A base
+  // value only; absent on every other camera.
+  const cocMax = Number(item?.camMaxCoc);
+  if (Number.isFinite(cocMax) && cocMax > 0) values.camMaxCoc = cocMax;
   return any ? values : null;
 }
 
@@ -1158,6 +1163,8 @@ export function getCameraDofSettings(values, defaultFocusDistance) {
     focusX: Math.max(0, Math.min(100, num(values?.camFocusX, CAMERA_NEUTRAL.camFocusX))),
     focusY: Math.max(0, Math.min(100, num(values?.camFocusY, CAMERA_NEUTRAL.camFocusY))),
     focusWidth: Math.max(0, num(values?.camFocusWidth, CAMERA_NEUTRAL.camFocusWidth)),
+    // (blur) the largest circle, composition px (0: none): set by an AR layer's Background blur
+    maxCoc: Math.max(0, num(values?.camMaxCoc, 0)),
   };
 }
 
@@ -1177,10 +1184,11 @@ export function getCameraFocusFalloff(settings, dx, dy) {
 export function getCameraCoCRadius(settings, layerDistance) {
   if (!settings?.enabled || settings.aperture <= 0 || settings.blurLevel <= 0) return 0;
   const distance = Math.max(1, num(layerDistance, 1));
-  return settings.aperture
+  const coc = settings.aperture
     * Math.abs(settings.focusDistance - distance)
     / distance
     * (settings.blurLevel / 100);
+  return settings.maxCoc > 0 ? Math.min(settings.maxCoc, coc) : coc;
 }
 
 // True when the pose contains motion the preview overlay's 2D affine can't express.

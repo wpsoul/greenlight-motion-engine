@@ -1,15 +1,4 @@
-// Turning a direct-manipulation gesture into a timeline edit.
-//
-// The rule, shared with the 2D preview gizmo (PreviewTransformOverlay.jsx): a
-// gesture edits each affected property's own TRACK — updating the key under the
-// playhead or inserting one there — whenever the layer is keyframed. A layer with
-// no keyframes at all falls back to the item's base transform fields instead, so
-// dragging an un-animated layer stays a plain move.
-//
-// Gestures arrive as DELTAS from the drag's starting state rather than absolute
-// values: the render loop rewrites every mesh from item data on each frame, so an
-// absolute read of the mesh mid-drag races with it, while a delta against a
-// snapshot taken at drag start does not.
+// Layer gestures edit the base Transform unless Capture is armed.
 
 import { evaluatePropertyTrack, itemHasKeyframes } from './gsapTransitions';
 import { CAMERA_NEUTRAL } from './projectCamera';
@@ -25,13 +14,9 @@ const round = (n) => Math.round(n * 10000) / 10000;
  * how close an existing key has to be to count as "the key under the playhead"
  * (the callers use half a frame).
  *
- * `forceTracks` skips the base-field fallback entirely: Capture Camera exists to
- * record keyframes, so even a never-keyframed camera gets a track on the first
- * gesture instead of a silent base-value write.
  */
-export function createTrackWriter({ item, pct, keyTolerancePct = 0.001, forceTracks = false }) {
+function createTrackWriter({ item, pct, keyTolerancePct = 0.001 }, capture) {
   const tracks = { ...(item?.propertyKeyframes || {}) };
-  const autoTrack = forceTracks || itemHasKeyframes(item);
   const updates = {};
   let tracksChanged = false;
 
@@ -48,7 +33,7 @@ export function createTrackWriter({ item, pct, keyTolerancePct = 0.001, forceTra
     // presets are authored in Sine Smooth, so an inherited easing meant every key
     // you dragged in after applying one silently came out Sine Smooth too.
     const newKey = {
-      position: Math.round(pct * 100) / 100,
+      position: round(pct),
       value: String(round(compute(cur))),
       easing: TransitionEasing.EASE_IN_OUT,
     };
@@ -59,14 +44,14 @@ export function createTrackWriter({ item, pct, keyTolerancePct = 0.001, forceTra
     /**
      * Edit `prop`'s track at the playhead, or fall back to a base field.
      * `compute(current)` returns the new value; `applyBase()` writes base fields
-     * into `updates` and is only called when the layer has no keyframes at all.
+     * into `updates` and is only called when Capture is off.
      */
     editOrBase(prop, neutral, compute, applyBase) {
       const track = tracks[prop];
       const hasTrack = Array.isArray(track) && track.length > 0;
       // A freshly seeded track starts as a single key at the playhead — the same
       // shape editedTrack produces for an existing one.
-      if (hasTrack || autoTrack) {
+      if (capture) {
         tracks[prop] = editedTrack(hasTrack ? track : [], neutral, compute);
         tracksChanged = true;
       } else {
@@ -82,7 +67,7 @@ export function createTrackWriter({ item, pct, keyTolerancePct = 0.001, forceTra
 }
 
 /**
- * The 3D world gizmo's write-back.
+ * Write the layer-local deltas from a preview or 3D gizmo gesture.
  *
  * `values` carries only the axes the gesture actually touched:
  *   { dPanX, dPanY, dPanZ }      translate — dPanX/dPanY in % of frame, dPanZ in px
@@ -95,10 +80,10 @@ export function createTrackWriter({ item, pct, keyTolerancePct = 0.001, forceTra
  * yPercent, translateZ, rotate/rotateX/rotateY, scale) share those conventions, so
  * a delta applies unchanged to either.
  */
-export function buildWorldTransformUpdates(drag, values) {
+export function buildLayerTransformUpdates(drag, values, capture = false) {
   const { item } = drag;
   if (!item) return null;
-  const writer = createTrackWriter(drag);
+  const writer = createTrackWriter(drag, capture);
 
   if (Number.isFinite(values.dPanX) && values.dPanX !== 0) {
     writer.editOrBase('xPercent', 0,
@@ -142,6 +127,10 @@ export function buildWorldTransformUpdates(drag, values) {
       () => writer.setBase({ zoom: Math.max(0.01, number(item.zoom, 1) * values.zoomRatio) }));
   }
 
+  if (values.shapeSize) {
+    const { key, value } = values.shapeSize;
+    writer.editOrBase(key, value, () => value, () => writer.setBase({ [key]: value }));
+  }
   const updates = writer.result();
   return Object.keys(updates).length > 0 ? updates : null;
 }
@@ -155,12 +144,12 @@ export function buildWorldTransformUpdates(drag, values) {
  * A delta would be wrong here anyway — the position props are expressed in the
  * camera's own rotated frame, so changing the tilt changes what camX means.
  *
- * The keyframe rule is the layer one: a camera with tracks gets a key at the
+ * A camera with tracks gets a key at the
  * playhead, an un-keyframed camera gets its base values written.
  */
 export function buildCameraTransformUpdates(drag, props) {
   if (!drag?.item || !props) return null;
-  const writer = createTrackWriter(drag);
+  const writer = createTrackWriter(drag, drag.forceTracks || itemHasKeyframes(drag.item));
   for (const [prop, value] of Object.entries(props)) {
     if (!Number.isFinite(value)) continue;
     const neutral = Number.isFinite(CAMERA_NEUTRAL[prop]) ? CAMERA_NEUTRAL[prop] : 0;

@@ -8,8 +8,9 @@ import { imagePlateSize, subscribeImagePlate } from './imagePlate';
 import { htmlClipPlateSize } from './htmlClips';
 import { getTextFootprint, subscribeTextFootprint } from './textFootprint';
 import { getVideoPlate, subscribeVideoPlate } from './videoPlate';
+import { buildLayerTransformUpdates } from './transformWriteback';
 import { projectFramePoint } from './projectCamera';
-import { getItemKeyframeValues, evaluatePropertyTrack, evaluatePathTrack, itemHasKeyframes } from './gsapTransitions';
+import { getItemKeyframeValues, evaluatePathTrack } from './gsapTransitions';
 import {
   buildParentIndex,
   resolveParentTransform,
@@ -33,7 +34,6 @@ import {
   encodeShapePathValue,
   decodeShapePathValue,
   writeShapePathKey,
-  roundKeyPosition,
   SHAPE_PATH_KF_KEY,
   withShapeSizeKeyframes,
 } from './shapePath';
@@ -48,6 +48,7 @@ import {
   showPointLoupe, hidePointLoupe, disposePointLoupe, queuePointLoupe, usePointLoupeCommit, nextPenCurve,
 } from './pointLoupe';
 import { isTouchEvent, liftForTouch } from './pathPointer';
+import { captureAdjustments, layerScreen, withScreen } from './captureScreen';
 
 const SNAP_PX = 7;
 // How close (css px) a pen click must land on the first roto anchor to close.
@@ -269,8 +270,6 @@ export function activeLayers(channels, clipsMap, time, width, height, fps = 30, 
         && !(includeAdjustment && clip.mediaType === 'adjustment')
         && !(isNullClip(clip) && item.id === shownNullId)) return;
       if (time < span.startTime - 1e-6 || time > span.endTime + 1e-6) return;
-      const baseZoom = Number.isFinite(item.zoom) ? item.zoom : 1;
-      const baseRotation = Number.isFinite(item.rotateZ) ? item.rotateZ : (Number.isFinite(item.rotation) ? item.rotation : 0);
       const progress = Math.max(0, Math.min(1, (time - span.startTime) / Math.max(span.duration, 1e-6)));
       const keyProps = getItemKeyframeValues(item, progress);
       const pct = progress * 100;
@@ -281,7 +280,7 @@ export function activeLayers(channels, clipsMap, time, width, height, fps = 30, 
           cameraLocked: true,
           startTime: span.startTime, duration: span.duration,
           cx: width / 2, cy: height / 2, box: null, pz: 0,
-          width, height, zoom: 1, rotation: 0, baseZoom, baseRotation, shapeBase: null,
+          width, height, zoom: 1, rotation: 0, shapeBase: null,
           pct, keyTolerancePct, parentPrs: null, parentType: null,
         });
         return;
@@ -379,7 +378,7 @@ export function activeLayers(channels, clipsMap, time, width, height, fps = 30, 
         // Depth matters to the perspective projection used for selection under
         // dolly/tilt — a layer pushed toward the camera covers more of the screen.
         pz: Number.isFinite(prs?.pz) ? prs.pz : 0,
-        width: baseSize.width * sx, height: baseSize.height * sy, zoom, rotation, baseZoom, baseRotation,
+        width: baseSize.width * sx, height: baseSize.height * sy, zoom, rotation,
         // A shape's own Width/Height before any scaling — what its side grips resize.
         shapeBase: clip.mediaType === 'shape' ? baseSize : null,
         pct, keyTolerancePct,
@@ -581,7 +580,7 @@ export default function PreviewTransformOverlay({
   // know the real frame duration (hardcoding 30 made 60fps keying overwrite
   // the neighbouring frame's key).
   fps = 30,
-  selectedItemId, onSelectItem, onTransformItem, disabled, cameraPose = null,
+  selectedItemId, onSelectItem, onTransformItem, captureTransforms = false, disabled, cameraPose = null,
   pathEditItemId = null, pathEditPointIndex = -1, pathEditPointExtras = NO_EXTRAS,
   onPathEditPointSelect = null, onExitPathEdit = null,
   motionPathEditItemId = null,
@@ -684,13 +683,20 @@ export default function PreviewTransformOverlay({
   );
   // The camera that films a layer: none on a camera-locked channel (cameraForChannel).
   const poseOf = useCallback((layer) => (layer?.cameraLocked ? null : cameraPose), [cameraPose]);
+  // An AR video's Camera Lock crop and Mirror (captureScreen.js) move, zoom, turn and flip the picture under them: a layer there
+  // is seen (and handled) through that map, after its camera. None in the project: null for every layer.
+  const captureAdj = useMemo(() => captureAdjustments(channels), [channels]);
+  const screenOf = useCallback((layer) => layerScreen(captureAdj, layer, currentTime, videoWidth, videoHeight, getItemKeyframeValues),
+    [captureAdj, currentTime, videoWidth, videoHeight]);
   // The gizmo (and every edit mode below, all of which work on the selected layer)
   // sits in the selected layer's camera — a text locked to the screen under a dollied
   // camera still gets its plain handles.
-  const selectedLocked = !!layers.find((layer) => layer.item.id === selectedItemId)?.cameraLocked;
+  const selectedLayer = layers.find((layer) => layer.item.id === selectedItemId) || null;
+  const selectedLocked = !!selectedLayer?.cameraLocked;
+  const selectedScreen = useMemo(() => screenOf(selectedLayer), [screenOf, selectedLayer]);
   const cam = useMemo(
-    () => cameraAffine(selectedLocked ? null : cameraPose, videoWidth, videoHeight),
-    [selectedLocked, cameraPose, videoWidth, videoHeight]
+    () => withScreen(cameraAffine(selectedLocked ? null : cameraPose, videoWidth, videoHeight), selectedScreen),
+    [selectedLocked, cameraPose, videoWidth, videoHeight, selectedScreen]
   );
   // Under dolly/tilt the on-screen shape of a layer is a true perspective quad, so
   // the gizmo would lie about where the layer is — hide it rather than mislead.
@@ -887,47 +893,6 @@ export default function PreviewTransformOverlay({
   })();
 
   const makeUpdates = useCallback((layer, values) => {
-    // A gesture edits each affected property's own track — updating the key
-    // under the playhead or inserting a new one there. Properties without a
-    // track fall back to the item's base transform fields, unless keyframes are
-    // enabled on this layer: then the gesture creates the track it needs
-    // (xPercent/yPercent/scale/rotate) so the gizmo alone can build an
-    // animation without pre-adding properties in the Keyframes panel.
-    const tracks = { ...(layer.item.propertyKeyframes || {}) };
-    const autoTrack = itemHasKeyframes(layer.item);
-    const updates = {};
-    let tracksChanged = false;
-    const round = (n) => Math.round(n * 10000) / 10000;
-    const editedTrack = (track, neutral, compute) => {
-      const idx = track.findIndex((k) => Math.abs(number(k.position) - layer.pct) <= Math.max(0.001, layer.keyTolerancePct));
-      if (idx >= 0) {
-        const cur = number(track[idx].value, neutral);
-        return track.map((k, i) => (i === idx ? { ...k, value: String(round(compute(cur))) } : k));
-      }
-      const cur = number(evaluatePropertyTrack(track, layer.pct, false), neutral);
-      // Always Smooth — matching the 3D gizmo. Inheriting the previous key's
-      // easing meant a track seeded from a Sine Smooth preset kept producing
-      // Sine Smooth keys for every gesture after it.
-      const newKey = {
-        position: roundKeyPosition(layer.pct),
-        value: String(round(compute(cur))),
-        easing: TransitionEasing.EASE_IN_OUT,
-      };
-      return [...track, newKey].sort((a, b) => a.position - b.position);
-    };
-    const editOrBase = (prop, neutral, compute, applyBase) => {
-      const track = tracks[prop];
-      const hasTrack = Array.isArray(track) && track.length > 0;
-      // A freshly seeded track starts as a single key at the playhead (constant
-      // until a second gesture at another time adds the next key) — the same
-      // shape editedTrack produces for an existing track.
-      if (hasTrack || autoTrack) {
-        tracks[prop] = editedTrack(hasTrack ? track : [], neutral, compute);
-        tracksChanged = true;
-      } else {
-        applyBase();
-      }
-    };
     // A gesture is expressed in WORLD (frame) space, but it must land on the
     // child's own local PRS. With a parent that only rotates in Z and scales
     // uniformly — the case the 2D gizmo can draw at all — the inverse is exact:
@@ -945,41 +910,14 @@ export default function PreviewTransformOverlay({
 
     const dxWorld = values.cx != null ? values.cx - layer.cx : 0;
     const dyWorld = values.cy != null ? values.cy - layer.cy : 0;
-    if (values.cx != null || values.cy != null) {
-      const dxLocal = localDX(dxWorld, dyWorld);
-      const dyLocal = localDY(dxWorld, dyWorld);
-      if (values.cx != null) {
-        editOrBase('xPercent', 0,
-          (cur) => cur + (dxLocal / videoWidth) * 100,
-          () => { updates.panX = number(layer.item.panX) + (dxLocal / videoWidth) * 100; });
-      }
-      if (values.cy != null) {
-        editOrBase('yPercent', 0,
-          (cur) => cur + (dyLocal / videoHeight) * 100,
-          () => { updates.panY = number(layer.item.panY) + (dyLocal / videoHeight) * 100; });
-      }
-    }
-    if (values.zoom != null) {
-      const localZoom = values.zoom / pScale;
-      editOrBase('scale', 1,
-        () => localZoom / Math.max(layer.baseZoom, 1e-6),
-        () => { updates.zoom = localZoom; });
-    }
-    if (values.rotation != null) {
-      const localRotation = values.rotation - pRotDeg;
-      editOrBase('rotate', 0,
-        () => localRotation - layer.baseRotation,
-        () => { Object.assign(updates, { rotateZ: localRotation, rotation: 0 }); });
-    }
-    // A shape size field (shapeWidthPx, shapeHeightPct, shapeRadiusPx, …) as an
-    // absolute value — same track-or-base rule as the transform props above.
-    if (values.shapeSize) {
-      const { key, value } = values.shapeSize;
-      editOrBase(key, value, () => value, () => { updates[key] = value; });
-    }
-    if (tracksChanged) updates.propertyKeyframes = tracks;
-    return updates;
-  }, [videoWidth, videoHeight]);
+    return buildLayerTransformUpdates(layer, {
+      dPanX: localDX(dxWorld, dyWorld) / videoWidth * 100,
+      dPanY: localDY(dxWorld, dyWorld) / videoHeight * 100,
+      zoomRatio: values.zoom != null && layer.zoom !== 0 ? values.zoom / layer.zoom : undefined,
+      dRotateZ: values.rotation != null ? values.rotation - layer.rotation : undefined,
+      shapeSize: values.shapeSize,
+    }, captureTransforms);
+  }, [videoWidth, videoHeight, captureTransforms]);
 
   // Pointer in frame coordinates WITHOUT the camera inverse. Under perspective there
   // is no usable inverse, so selection compares this against forward-projected quads.
@@ -1569,12 +1507,7 @@ export default function PreviewTransformOverlay({
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const p = eventPoint(event);
     const selectedGeometry = geometry(selected);
-    const originalUpdates = {
-      propertyKeyframes: selected.item.propertyKeyframes,
-      panX: selected.item.panX, panY: selected.item.panY, zoom: selected.item.zoom,
-      rotateZ: selected.item.rotateZ, rotation: selected.item.rotation,
-    };
-    dragRef.current = { mode, corner, p, selected, selectedGeometry, originalUpdates, changed: false, moved: 0 };
+    dragRef.current = { mode, corner, p, selected, selectedGeometry, originalUpdates: {}, changed: false, moved: 0 };
   };
 
   const move = (event) => {
@@ -1599,7 +1532,9 @@ export default function PreviewTransformOverlay({
         // Only layers filmed by the same camera: frame-space edges of a layer the
         // project camera moves are not where it shows next to a camera-locked one.
         const posedStill = cameraAffine(cameraPose, videoWidth, videoHeight).identity;
-        layers.filter((l) => l.item.id !== base.item.id && (posedStill || l.cameraLocked === base.cameraLocked)).forEach((l) => {
+        // …and seen through the same AR crop / Mirror (captureScreen.js)
+        const seen = (l) => screenOf(l)?.svg || '';
+        layers.filter((l) => l.item.id !== base.item.id && (posedStill || l.cameraLocked === base.cameraLocked) && seen(l) === seen(base)).forEach((l) => {
           const g = geometry(l); const c = selectionBox(l);
           xTargets.push(g.left, c.cx, g.right); yTargets.push(g.top, c.cy, g.bottom);
         });
@@ -1672,7 +1607,11 @@ export default function PreviewTransformOverlay({
       updates = makeUpdates(base, { rotation: Math.max(-180, Math.min(180, rotation)) });
     }
     setGuides(nextGuides);
-    onTransformItem(base.item.id, updates, drag.changed);
+    // Every move is measured from pointer-down. Restore fields touched earlier
+    // in the drag when an axis returns to its starting value.
+    for (const key of Object.keys(updates || {})) drag.originalUpdates[key] = base.item[key];
+    if (!Object.keys(drag.originalUpdates).length) return;
+    onTransformItem(base.item.id, { ...drag.originalUpdates, ...updates }, drag.changed);
     drag.changed = true;
   };
 
@@ -2057,7 +1996,8 @@ export default function PreviewTransformOverlay({
     const step = event.shiftKey ? 10 : 1;
     const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
     const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
-    onTransformItem(selected.item.id, makeUpdates(selected, { cx: selected.cx + dx, cy: selected.cy + dy }), false);
+    const updates = makeUpdates(selected, { cx: selected.cx + dx, cy: selected.cy + dy });
+    if (updates) onTransformItem(selected.item.id, updates, false);
     event.preventDefault();
   };
   const handleSize = HANDLE_PX * cssUnit;
@@ -2369,12 +2309,15 @@ export default function PreviewTransformOverlay({
           const posed = cameraAffine(cameraPose, videoWidth, videoHeight);
           let hitPoint = null;
           const hit = [...layers].reverse().find((layer) => {
+            // under an AR crop / Mirror the pointer goes back through it first (captureScreen.js)
+            const sc = screenOf(layer);
+            const at = sc ? sc.inverse(raw.x, raw.y) : raw;
             if (!layer.cameraLocked && posed.perspective) {
               const quad = projectedQuad(layer, cameraPose, videoWidth, videoHeight);
-              return quad ? pointInQuad(quad, raw.x, raw.y) : false;
+              return quad ? pointInQuad(quad, at.x, at.y) : false;
             }
-            const zoom = layer.cameraLocked ? 1 : posed.zoom;
-            const p = layer.cameraLocked ? raw : posed.inverse(raw.x, raw.y);
+            const zoom = (layer.cameraLocked ? 1 : posed.zoom) * (sc ? sc.zoom : 1);
+            const p = layer.cameraLocked ? at : posed.inverse(at.x, at.y);
             if (!hitLayer(layer, p.x, p.y)) return false;
             hitPoint = { x: p.x, y: p.y, threshold: (SNAP_PX * vbRef.current.w / rect.width) / zoom };
             return true;
@@ -2391,7 +2334,7 @@ export default function PreviewTransformOverlay({
         projected outline instead — the selection still needs to be visible, it just
         cannot offer drag handles (that would need an inverse this camera has none of). */}
     {!disabled && camBlocked && selected && (() => {
-      const quad = projectedQuad(selected, poseOf(selected), videoWidth, videoHeight);
+      const quad = projectedQuad(selected, poseOf(selected), videoWidth, videoHeight)?.map((q) => (cam.screen ? cam.screen.forward(q.x, q.y) : q));
       if (!quad) return null;
       return (
         <polyline
@@ -2939,7 +2882,7 @@ export default function PreviewTransformOverlay({
         // (x arbitrarily — a stretched layer gets a slightly uneven dash).
         const outlinePx = (1.5 * cssUnit) / Math.abs(sx);
         return (
-          <g transform={`translate(${layer.cx} ${layer.cy}) rotate(${layer.rotation}) scale(${sx} ${sy})`}>
+          <g transform={`translate(${layer.cx} ${layer.cy}) rotate(${layer.rotation}) scale(${sx} ${sy})${cam.screen?.flipped ? ' scale(-1 1)' : ''}`}>
             <foreignObject
               className="ve-inline-text-edit-fo"
               x={-boxW / 2} y={-videoHeight / 2} width={boxW} height={videoHeight}

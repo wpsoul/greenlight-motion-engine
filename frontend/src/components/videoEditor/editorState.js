@@ -52,6 +52,7 @@ import { AUTOFILL_LAYER_EFFECT_ID, AF_DEFAULTS, AF_NUMBER_FIELDS, AF_ENUM_FIELDS
 import { RIG_LAYER_EFFECT_ID, RIG_DEFAULTS, RIG_NUMBER_FIELDS, RIG_ENUM_FIELDS, RIG_PIN_CHANNELS, RIG_KF_CHAN_META, sanitizeRigPins, sanitizeRigChains, parseRigKfKey } from "./rigDeform";
 import { LAYER_MASK_EFFECT_ID, MASK_DEFAULTS, MASK_NUMBER_FIELDS, MASK_ENUM_FIELDS, MASK_KF_CHAN_META, MASK_PATH_CHAN, sanitizeLayerMasks, parseMaskKfKey, coerceMaskPathValue } from "./layerMask";
 import { DEPTH_RELIGHT_LAYER_EFFECT_ID, sanitizeDepthRelight } from "./depthRelightLayer";
+import { DEPTH_BLUR_LAYER_EFFECT_ID, sanitizeDepthBlur } from "./depthBlurLayer";
 import { REPETILE_LAYER_EFFECT_ID, REP_DEFAULTS, REP_NUMBER_FIELDS, REP_ENUM_FIELDS, REP_COLOR_FIELDS } from "./repetileLayer";
 import { REGION_DISTORT_LAYER_EFFECT_ID, DS_DEFAULTS, DS_NUMBER_FIELDS, DS_ENUM_FIELDS } from "./regionDistort";
 import { MOCKUP_FRAME_LAYER_EFFECT_ID, MF_DEFAULTS, MF_BOOL_KEYS, MF_NUMBER_FIELDS, MF_ENUM_FIELDS, MF_STRING_FIELDS, MF_DEVICES } from "./mockupFrame";
@@ -1364,6 +1365,19 @@ export function sanitizeLayerEffectChain(list) {
         lights,
       });
       seen.add(raw.id);
+    } else if (raw.id === DEPTH_BLUR_LAYER_EFFECT_ID) {
+      // Background blur on an AR layer: the picked focus point and the Camera's depth of field before it ride top-level on the entry,
+      // like the lights above.
+      const { params, point, camBefore } = sanitizeDepthBlur(raw);
+      out.push({
+        id: DEPTH_BLUR_LAYER_EFFECT_ID,
+        eid: typeof raw.eid === 'string' && raw.eid ? raw.eid : makeEid(),
+        enabled: raw.enabled !== false,
+        params,
+        ...(point ? { point } : {}),
+        ...(camBefore ? { camBefore } : {}),
+      });
+      seen.add(raw.id);
     }
   }
   return out;
@@ -2139,6 +2153,8 @@ export function sanitizeTimelineItem(item) {
     // camera carries its pose as tracks alone, and those fields are written only when an item has one of them.
     ...(Number.isFinite(Number(item.camLensK1)) && Number(item.camLensK1) !== 0
       ? { camLensK1: sanitizeNumber(item.camLensK1, 0, { min: -1, max: 1 }) } : {}),
+    // (blur) the depth of field's cap an AR layer's Background blur sets on its Camera item (projectCamera.js); only when set
+    ...(Number(item.camMaxCoc) > 0 ? { camMaxCoc: sanitizeNumber(item.camMaxCoc, 0, { min: 0, max: 2000 }) } : {}),
     // The 3D camera path, when the clip has one. Points are world pixels, so it
     // has its own sanitizer rather than a numeric range.
     ...(item.cameraPath ? { cameraPath: sanitizeCameraPath(item.cameraPath) } : {}),
@@ -2473,9 +2489,16 @@ export function sanitizeTimelineItem(item) {
     // its turn. Only stored when set.
     ...(typeof item.captureFaceLock?.source === 'string' && Number.isSafeInteger(item.captureFaceLock.subject)
       ? { captureFaceLock: { source: item.captureFaceLock.source, subject: item.captureFaceLock.subject,
-        ...(item.captureFaceLock.target === 'person' ? { target: 'person' } : {}),
+        ...(['person', 'framing', 'steady'].includes(item.captureFaceLock.target) ? { target: item.captureFaceLock.target } : {}),
         ...(Number.isFinite(item.captureFaceLock.smooth) ? { smooth: Math.max(0, Math.min(1, item.captureFaceLock.smooth)) } : {}),
-        ...(Number.isFinite(item.captureFaceLock.headY) ? { headY: Math.max(5, Math.min(60, item.captureFaceLock.headY)) } : {}) } } : {}),
+        ...(Number.isFinite(item.captureFaceLock.headY) ? { headY: Math.max(5, Math.min(60, item.captureFaceLock.headY)) } : {}),
+        // Steady (captureSteady.js): its strength 0–100, and whether the phone's framing is in its crop
+        ...(Number.isFinite(item.captureFaceLock.strength) ? { strength: Math.max(0, Math.min(100, item.captureFaceLock.strength)) } : {}),
+        ...(item.captureFaceLock.framing === false ? { framing: false } : {}),
+        ...(Number.isFinite(item.captureFaceLock.steadyZoom) ? { steadyZoom: item.captureFaceLock.steadyZoom } : {}) } } : {}),
+    // A Selfie AR layer's Mirror (captureFraming.js): the adjustment layer that flips the take's world, and which take it is.
+    ...(typeof item.captureMirror?.source === 'string' && item.captureMirror.source
+      ? { captureMirror: { source: item.captureMirror.source, take: String(item.captureMirror.take || '').slice(0, 64) } } : {}),
     ...(sanitizeCaptureLay(item.captureLay) ? { captureLay: sanitizeCaptureLay(item.captureLay) } : {}),
     // Grid layers: the layout rule (mode, spacing, fit, orientation, reveal).
     ...sanitizeGridConfig(item),
@@ -2612,7 +2635,37 @@ export function pinSingletonChannels(channels) {
     }
     channels = [...rest, ...linked];
   }
+  channels = pinCaptureMirrors(channels);
   return syncSmartZoomCameraSpans(pinRigChannelUnderCamera(pinCameraChannelTop(channels), isCameraChannel));
+}
+
+// A Selfie AR layer's Mirror (captureFraming.js) flips the take's own world and nothing else: the footage, its copies (an object in
+// the Scene, a Behind holder) and every layer laid on the take sit under it (one above it is moved to just under it, in its order),
+// titles above it read as they are; it lasts as long as the footage.
+function pinCaptureMirrors(channels) {
+  const mirrors = channels?.filter((ch) => ch.items?.length === 1 && ch.items[0].captureMirror);
+  if (!mirrors?.length) return channels;
+  for (const mirror of mirrors) {
+    const { source, take } = mirror.items[0].captureMirror;
+    const home = channels.find((ch) => ch !== mirror && ch.items?.some((it) => it.id === source));
+    if (!home) continue;
+    const i = home.items.findIndex((it) => it.id === source);
+    const clipId = home.items[i].clipId;
+    const span = getTimelineLayout(home.items, { unsnapped: home.unsnapped })[i];
+    const at = channels.indexOf(mirror);
+    const world = (ch) => ch.kind !== 'camera' && !ch.items?.some((it) => it.captureFaceLock || it.captureMirror)
+      && ch.items?.some((it) => it.id === source || it.clipId === clipId || (take && it.captureLay?.take === take));
+    const lift = channels.slice(at + 1).filter(world);
+    const item = mirror.items[0];
+    const kept = Math.abs(item.freeStart - span.startTime) < 1e-6 && Math.abs(item.trimEnd - item.trimStart - (span.endTime - span.startTime)) < 1e-6 ? mirror
+      : { ...mirror, unsnapped: true, items: [{ ...item, freeStart: span.startTime, trimStart: 0, trimEnd: span.endTime - span.startTime }] };
+    if (!lift.length && kept === mirror) continue;
+    const rest = channels.filter((ch) => ch !== mirror && !lift.includes(ch));
+    const below = rest.indexOf(channels.slice(0, at).filter((ch) => rest.includes(ch)).pop());
+    rest.splice(below + 1, 0, ...lift, kept);
+    channels = rest;
+  }
+  return channels;
 }
 
 // Every channel kind that survives a save. Add new kinds HERE and nowhere else —

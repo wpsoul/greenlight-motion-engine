@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.1 (2026-12-01)
+
+The engine inside is the Video Editor of GreenLight Dash 16.7.118 (0.6.0's was 16.7.110's). It takes the 3D plugin
+greenlight-motion-3d 0.1.7 (`~0.1.7`), as 0.6.0 did: the 3D plugin is unchanged (its world files are the app's, byte for byte; the
+Camera's new depth-of-field cap below does not change a 3D Scene's picture, so there is no 3D release).
+
+**AR videos from the phone's new camera (GL Capture build 8)**
+- **Background blur** (the `depthBlur` layer effect on an AR video): the recorded depth blurs the background while the person's
+  outline stays clean. Focus on the person, a point in the picture or a set distance; the strength is an f-number. Tied to the
+  Camera layer, the Camera's depth of field takes the same focus, and the Camera item's `camMaxCoc` caps its blur at the
+  footage's own, so text, pictures and 3D models laid into the video never blur past what the video does at their distance.
+- **Phone framing, Steady and the Selfie Mirror are kept:** a Camera Lock's `captureFaceLock.target` `"framing"` or `"steady"`
+  (with `strength` 0–100, `framing: false`, `steadyZoom`) and a Selfie's `captureMirror` layer no longer drop out when a project
+  is read (0.6.0 dropped these fields, the blur entry and the cap, so a project saved from the engine lost them). The Mirror flips
+  the take's own world only: layers laid on the take stay under it, titles above it read as they are.
+- The selection box and a Smart Zoom range stay under the pointer on a framed, steadied or mirrored AR video.
+
+**Everything else** of the Video Editor from 16.7.111 to 16.7.118 that the engine carries: a layer gesture in the editor's own
+preview edits the base Transform unless Capture is armed (transformWriteback.js). No other engine source changed.
+
 ## 0.6.0 (2026-11-30)
 
 The engine inside is the Video Editor of GreenLight Dash 16.7.110 (0.5.10's and 0.5.11's was 16.7.6's). It takes the 3D plugin

@@ -1,6 +1,6 @@
 {
   "name": "greenlight-motion",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Make and edit videos with the GreenLight Motion Engine: the agent writes project.json, checks it, looks at stills and renders the MP4 with npx greenlight-motion (WebGPU, in your browser). Optionally connects the GreenLight workflows server when you ask for a guided film workflow or ready PRO template.",
   "author": {
     "name": "WPSOUL",

@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { ZOOM_MAX, ZOOM_MIN } from './smartZoomCamera';
+import { getItemKeyframeValues } from './gsapTransitions';
+import { captureAdjustments, layerScreen } from './captureScreen';
 
 /*
  * Zoom mode in the preview: with a zoom range picked on the camera layer, the preview is its framing surface.
@@ -13,6 +15,13 @@ import { ZOOM_MAX, ZOOM_MIN } from './smartZoomCamera';
 const WHEEL_BURST_MS = 400;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fit = (c, z) => clamp(c, 0.5 / z, 1 - 0.5 / z); // a view that stays inside the frame
+// A pointer (0–1 of the overlay) as the point of the picture the camera frames under it: back through an AR video's Camera Lock crop
+// or Mirror over the picture (captureScreen.js; `m` { screen, W, H }, no map: as it is).
+const pictureAt = (m, fx, fy) => {
+  if (!m?.screen) return { x: fx, y: fy };
+  const p = m.screen.inverse(fx * m.W, fy * m.H);
+  return { x: p.x / m.W, y: p.y / m.H };
+};
 
 /** The strip above the preview (Capture Camera's), saying what the gestures do or why they wait. */
 export function ZoomEditHint({ edit, inside, playing }) {
@@ -34,6 +43,12 @@ export default function ZoomRangeOverlay({
   pose = null, // the evaluated camera at the playhead (camZoom / camX / camY)
   armed = false,
   onPatch,
+  // the project's channels and the playhead, with the frame's size: an AR video's Camera Lock crop or Mirror (captureScreen.js) over
+  // the picture moves, zooms, turns or flips what the camera frames, so the pointer is read back through it
+  channels = null,
+  currentTime = 0,
+  videoWidth = 0,
+  videoHeight = 0,
 }) {
   const rootRef = useRef(null);
   const editRef = useRef(edit); editRef.current = edit;
@@ -42,6 +57,14 @@ export default function ZoomRangeOverlay({
   const patchRef = useRef(onPatch); patchRef.current = onPatch;
   const dragRef = useRef(null);
   const wheelRef = useRef(null);
+  // the whole picture's capture map at the playhead (every crop / Mirror over the stack), or null; and the pointer (0–1 of the
+  // overlay) as the point of the picture the camera frames under it
+  const captureAdj = useMemo(() => captureAdjustments(channels), [channels]);
+  const screen = useMemo(() => (videoWidth > 0 && videoHeight > 0
+    ? layerScreen(captureAdj, { channelIndex: -1 }, currentTime, videoWidth, videoHeight, getItemKeyframeValues) : null),
+  [captureAdj, currentTime, videoWidth, videoHeight]);
+  const mapRef = useRef(null);
+  useEffect(() => { mapRef.current = screen ? { screen, W: videoWidth, H: videoHeight } : null; }, [screen, videoWidth, videoHeight]);
 
   // Where the range frames now: its own point and zoom, or (still following the clicks) what the preview shows.
   const baseline = () => {
@@ -70,7 +93,9 @@ export default function ZoomRangeOverlay({
     if (!armedRef.current || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, base: baseline(), dirty: false };
+    const rect = rootRef.current?.getBoundingClientRect();
+    const at = rect && rect.width > 0 && rect.height > 0 ? pictureAt(mapRef.current, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height) : null;
+    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, at, base: baseline(), dirty: false };
     rootRef.current?.setPointerCapture?.(event.pointerId);
   };
   const onPointerMove = (event) => {
@@ -78,9 +103,14 @@ export default function ZoomRangeOverlay({
     if (!d || d.id !== event.pointerId) return;
     const rect = rootRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
-    const dx = (event.clientX - d.x) / rect.width;
-    const dy = (event.clientY - d.y) / rect.height;
+    let dx = (event.clientX - d.x) / rect.width;
+    let dy = (event.clientY - d.y) / rect.height;
     if (!dx && !dy) return;
+    if (d.at && mapRef.current) {
+      // the drag as the picture under the crop / Mirror moves (a flip turns it round, a crop's zoom shortens it)
+      const now = pictureAt(mapRef.current, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+      dx = now.x - d.at.x; dy = now.y - d.at.y;
+    }
     // The picture follows the pointer: the view centre moves the other way, by the drag over the zoom.
     write({ x: d.base.x - dx / d.base.z, y: d.base.y - dy / d.base.z, z: d.base.z }, d.dirty);
     d.dirty = true;
@@ -119,8 +149,9 @@ export default function ZoomRangeOverlay({
       const z0 = burst.cur.z;
       const z1 = clamp(z0 * Math.exp(-event.deltaY * k), ZOOM_MIN, ZOOM_MAX);
       // Zoom about the pointer: the picture point under it stays under it.
-      const px = rect.width > 0 ? (event.clientX - rect.left) / rect.width - 0.5 : 0;
-      const py = rect.height > 0 ? (event.clientY - rect.top) / rect.height - 0.5 : 0;
+      const under = rect.width > 0 && rect.height > 0 ? pictureAt(mapRef.current, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height) : { x: 0.5, y: 0.5 };
+      const px = under.x - 0.5;
+      const py = under.y - 0.5;
       const ux = burst.cur.x + px / z0;
       const uy = burst.cur.y + py / z0;
       burst.cur = { x: fit(ux - px / z1, z1), y: fit(uy - py / z1, z1), z: z1 };

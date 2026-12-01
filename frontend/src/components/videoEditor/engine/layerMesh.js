@@ -53,6 +53,8 @@ import { applyMeshTransform, layerPoseScale } from './meshTransform';
 import { RECORDING_CURSOR_FLIP_ON_WEBGPU, bakeRecordingCursor } from './recordingCursorPass';
 import { bakeDepthRelight } from './relightPass';
 import { depthRelightOf } from '../depthRelightLayer';
+import { bakeDepthBlur } from './depthBlurPass';
+import { depthBlurOf } from '../depthBlurLayer';
 import { getShapeSvgImage, getShapeTextureLayout, MAX_SHAPE_TEXTURE_DIM } from './pathFx';
 import { SHAPE_PAINT_KEY_RE, TEXT_PAINT_KEY_RE, activeTextRun, applyTextLetterCase, buildTextRandomPlan, buildWrappedTokens, clamp, densityMotionCtx, drawShapeToCanvas, drawTextBgRevealBar, drawTextDecorationLine, getPlaceholderTexture, getTextPathArcTable, itemPaintFieldSignature, kernBetween, measureTextWithLetterSpacing, motionCtmSafe, paintTextWithLetterSpacing, placeholderGlyphs, probeMotionCtx, setActiveTextRun, strokeTextWithLetterSpacing, txaBaseRgb, txaHasTrack, txaScratch } from './textPaint';
 import { TEXT_GLOW_FLIP_ON_WEBGPU, TEXT_GLOW_MAX_PLATES, TEXT_GLOW_PLATE_MAX, renderTextDeepGlow, textGlowPlate } from './textDeepGlow';
@@ -2350,6 +2352,14 @@ export function setupMesh(engine, env, mesh, material, item, clip, video, progre
       const shownSrc = video ? (video.currentSrc || video.src || '') : '';
       const relit = bakeDepthRelight(engine, item, clip, texture, presented && presented.src === shownSrc ? presented.time : clockTime);
       if (relit) texture = relit;
+    }
+    // An AR layer with Background blur: its picture (relit, when it is) blurred by its depth, at the same frame.
+    if (texture && clip.mediaType === 'video' && depthBlurOf(item)) {
+      const clockTime = calculateVideoTime(item, Math.max(0, progress * durationSec), clip);
+      const presented = video && !video.__decodeCanvas && !engine.exportActive ? engine.uploadedMediaTime.get(video) : null;
+      const shownSrc = video ? (video.currentSrc || video.src || '') : '';
+      const blurred = bakeDepthBlur(engine, item, clip, texture, presented && presented.src === shownSrc ? presented.time : clockTime);
+      if (blurred) texture = blurred;
     }
     if (!texture) {
       const fallbackTexture = material.uniforms.uTexture.value;

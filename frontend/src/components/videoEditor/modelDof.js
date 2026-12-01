@@ -68,7 +68,8 @@ export function modelDofParams(dof, range, centerDistance, scale = 1) {
   const p = {
     cocScale: dof.aperture * (dof.blurLevel / 100) * s,
     focusDistance: Math.max(1, dof.focusDistance),
-    maxCocPx: DOF_MAX_COC_PX,
+    // (blur) an AR layer's Background blur caps the circle at the footage's (projectCamera.js camMaxCoc, composition px)
+    maxCocPx: dof.maxCoc > 0 ? Math.min(DOF_MAX_COC_PX, dof.maxCoc * s) : DOF_MAX_COC_PX,
     fallbackDistance: Math.max(1, Number.isFinite(centerDistance) ? centerDistance : dof.focusDistance),
     spreadPx: 0,
     peakPx: 0,
